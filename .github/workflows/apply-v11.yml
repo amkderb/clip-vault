@@ -1,0 +1,34 @@
+name: Apply 1.1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the 1.1 upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/up
+          gh release download latest --pattern cv11-upload.tar.gz --dir /tmp/up --clobber
+          tar xzf /tmp/up/cv11-upload.tar.gz -C .
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/apply-v11.yml
+          git add -A
+          git commit -m "Clip Vault 1.1: select mode, merge, CSV/TXT export, reminders, themes, lock delay, image zoom, recovery screen fix, 139 eggs"
+          git push origin HEAD:main
+      - name: Clean up the upload asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh api repos/${{ github.repository }}/releases/tags/latest --jq '.assets[] | select(.name=="cv11-upload.tar.gz") | .id')
+          if [ -n "$id" ]; then gh api -X DELETE repos/${{ github.repository }}/releases/assets/$id; fi
