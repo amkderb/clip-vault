@@ -185,7 +185,7 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
             KCard {
                 PButton("LOCK NOW", modifier = Modifier.fillMaxWidth()) { store.lock() }
                 Spacer(Modifier.height(8.dp))
-                SwitchRow("Instant lock when leaving", "Locks as soon as the app leaves the screen or the phone sleeps", store.lockOnLeave) { store.setLockOnLeave(it) }
+                SwitchRow("Instant lock when leaving", "Locks as soon as the app leaves the screen or the phone sleeps", store.lockOnLeave) { store.changeLockOnLeave(it) }
                 if (bioAvail) {
                     SwitchRow("Fingerprint unlock", "Use the sensor instead of your PIN", store.biometricOn) { store.setBiometric(it) }
                 } else {
@@ -234,7 +234,7 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
             KCard {
                 SwitchRow("Vibration & sound on save", "Small buzz and beep when a clip lands", store.feedbackOn) { store.setFeedback(it) }
                 SwitchRow("Shake to save", "Shake the phone to save the current clipboard while the watcher runs", store.shakeOn) { store.setShake(it) }
-                SwitchRow("Pinned clip in notifications", "Show the pinned clip with a COPY button in the watcher notification", store.notifyPinned) { store.setNotifyPinned(it) }
+                SwitchRow("Pinned clip in notifications", "Show the pinned clip with a COPY button in the watcher notification", store.notifyPinned) { store.changeNotifyPinned(it) }
             }
             Spacer(Modifier.height(12.dp))
 

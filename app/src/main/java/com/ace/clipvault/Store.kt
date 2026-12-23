@@ -327,13 +327,13 @@ class ClipStore private constructor(context: Context) {
         awardEgg("watch_toggle")
     }
 
-    fun setNotifyPinned(on: Boolean) { notifyPinned = on; save() }
+    fun changeNotifyPinned(on: Boolean) { notifyPinned = on; save() }
     fun setFeedback(on: Boolean) { feedbackOn = on; save() }
     fun setShake(on: Boolean) {
         shakeOn = on; save(); WatcherCtl.sync(app)
         if (on) awardEgg("shake_on")
     }
-    fun setLockOnLeave(on: Boolean) { lockOnLeave = on; save() }
+    fun changeLockOnLeave(on: Boolean) { lockOnLeave = on; save() }
     fun setBiometric(on: Boolean) {
         biometricOn = on; save()
         if (on) awardEgg("bio_on")
