@@ -273,9 +273,9 @@ PY
   y=$(echo "$y" | tr -d '\r' | tail -1)
   if [ -z "$y" ]; then return 1; fi
   if [ "$dir" = "left" ]; then
-    adb shell input swipe $((W - 60)) "$y" 120 "$y" 350 || true
+    adb shell input swipe $((W * 80 / 100)) "$y" $((W * 20 / 100)) "$y" 350 || true
   else
-    adb shell input swipe 120 "$y" $((W - 60)) "$y" 350 || true
+    adb shell input swipe $((W * 20 / 100)) "$y" $((W * 80 / 100)) "$y" 350 || true
   fi
   sleep 1
 }
@@ -349,6 +349,14 @@ type_in_field() {
   sleep 1
 }
 
+unlock_if_locked() {
+  dump_ui lockchk
+  if grep -qF "ENTER YOUR PIN" "$OUT/lockchk.xml" 2>/dev/null; then
+    type_pin "123456"
+    sleep 3
+  fi
+}
+
 check_not() {
   local name="$1" needle="$2" file="$3"
   if grep -qF -- "$needle" "$file" 2>/dev/null; then
@@ -378,6 +386,11 @@ check "welcome system window" "SYSTEM WINDOW" "$OUT/01-welcome.xml"
 tap_text "CREATE MY VAULT" exact || true
 sleep 2
 dump_ui 02-pin1
+if grep -qF "Got it" "$OUT/02-pin1.xml" 2>/dev/null; then
+  tap_text "Got it" exact || true
+  sleep 2
+  dump_ui 02-pin1
+fi
 check "pin1 title" "CHOOSE A 6-DIGIT PIN" "$OUT/02-pin1.xml"
 type_pin "123456"
 sleep 2
@@ -420,6 +433,8 @@ sleep 1
 # ---------- 2. share-to-vault: a link with tracking ----------
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?utm_source=ig&id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
+unlock_if_locked
+sleep 1
 shot 07-link 1
 dump_ui 07-link
 check "shared link captured" "example.com" "$OUT/07-link.xml"
@@ -508,11 +523,15 @@ check "list shows done link text" "example.com/page?id=42" "$OUT/12b-list.xml"
 # ---------- 4. duplicate detection + sensitive code clip ----------
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
+unlock_if_locked
+sleep 1
 dump_ui 13-duplicate
 check "duplicate badge seen before" "SEEN BEFORE ×2" "$OUT/13-duplicate.xml"
 
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "482913" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
+unlock_if_locked
+sleep 1
 shot 14-code 1
 dump_ui 14-code
 check "code clip masked" "••••••••" "$OUT/14-code.xml"
