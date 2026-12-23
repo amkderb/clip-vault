@@ -28,4 +28,5 @@ jobs:
           git rm --ignore-unmatch .github/workflows/apply.yml || true
           git add -A
           git commit -m "Clip Vault 1.0: full app source" || true
+          git pull --rebase origin main || true
           git push origin HEAD:main
