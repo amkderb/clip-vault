@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="save_clip"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/tile_label"
+        android:shortcutLongLabel="@string/tile_label">
+        <intent
+            android:action="com.ace.clipvault.ACTION_SAVE_CLIP"
+            android:targetPackage="com.ace.clipvault"
+            android:targetClass="com.ace.clipvault.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="quick_note"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/quick_note_short"
+        android:shortcutLongLabel="@string/quick_note_short">
+        <intent
+            android:action="com.ace.clipvault.ACTION_QUICK_NOTE"
+            android:targetPackage="com.ace.clipvault"
+            android:targetClass="com.ace.clipvault.MainActivity" />
+    </shortcut>
+</shortcuts>

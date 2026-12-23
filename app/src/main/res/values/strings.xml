@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clip Vault</string>
+    <string name="accessibility_label">Clip Vault clipboard helper</string>
+    <string name="tile_label">Save clipboard</string>
+    <string name="quick_note_short">Quick note</string>
+    <string name="widget_desc">Pinned and latest clips</string>
+</resources>

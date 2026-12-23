@@ -1,0 +1,921 @@
+package com.ace.clipvault
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+data class CustomCat(val name: String, val colorIdx: Int)
+data class LogEntry(val at: Long, val action: String, val title: String, val clipId: String)
+
+class ClipStore private constructor(context: Context) {
+    val app: Context = context.applicationContext
+    val main = Handler(Looper.getMainLooper())
+
+    val clips = mutableStateListOf<Clip>()
+    val customCats = mutableStateListOf<CustomCat>()
+    val log = mutableStateListOf<LogEntry>()
+    val eggsFound = mutableStateMapOf<String, Long>()
+
+    var unlocked by mutableStateOf(false)
+    var hasVault by mutableStateOf(false)
+    var hiddenUnlocked by mutableStateOf(false)
+    var lastMsg by mutableStateOf("")
+    var freshId by mutableStateOf<String?>(null)
+    var rev by mutableStateOf(0)
+    var confettiTick by mutableStateOf(0)
+    var eggFxTitle by mutableStateOf("")
+    var eggFxSub by mutableStateOf("")
+    var eggFxTick by mutableStateOf(0)
+
+    var pinHash: String = ""
+    var pinSalt: String = ""
+    var recHash: String = ""
+    var recSalt: String = ""
+    var hiddenPinHash: String = ""
+    var hiddenPinSalt: String = ""
+
+    var watchOn by mutableStateOf(true)
+    var notifyPinned by mutableStateOf(true)
+    var feedbackOn by mutableStateOf(true)
+    var shakeOn by mutableStateOf(false)
+    var lockOnLeave by mutableStateOf(true)
+    var biometricOn by mutableStateOf(false)
+    var sortMode by mutableStateOf(0)
+
+    var lastSelfCopy: String = ""
+    var lastSelfCopyAt: Long = 0L
+
+    private val counters = mutableMapOf<String, Int>()
+    private var loading = true
+    private val token = SecureRandom()
+
+    // transient pending work handed to the UI
+    var pendingText by mutableStateOf<String?>(null)
+    var pendingImageUri by mutableStateOf<Uri?>(null)
+    var pendingQuickNote by mutableStateOf(false)
+    var pendingCaptureNow by mutableStateOf(false)
+
+    val file: File get() = File(app.filesDir, "clips.json")
+    val imageDir: File get() = File(app.filesDir, "images").apply { mkdirs() }
+    val exportDir: File get() = File(app.filesDir, "export").apply { mkdirs() }
+
+    init {
+        load()
+        loading = false
+    }
+
+    companion object {
+        @Volatile
+        private var instance: ClipStore? = null
+
+        fun get(ctx: Context): ClipStore = instance ?: synchronized(this) {
+            instance ?: ClipStore(ctx).also { instance = it }
+        }
+
+        private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private const val PBKDF2_ITER = 40_000
+    }
+
+    // ---------- persistence ----------
+
+    private fun load() {
+        try {
+            if (!file.exists()) return
+            val root = JSONObject(file.readText())
+            hasVault = root.optBoolean("hasVault", false)
+            val sec = root.optJSONObject("security")
+            if (sec != null) {
+                pinHash = sec.optString("pinHash", "")
+                pinSalt = sec.optString("pinSalt", "")
+                recHash = sec.optString("recHash", "")
+                recSalt = sec.optString("recSalt", "")
+                hiddenPinHash = sec.optString("hiddenPinHash", "")
+                hiddenPinSalt = sec.optString("hiddenPinSalt", "")
+            }
+            val st = root.optJSONObject("settings")
+            if (st != null) {
+                watchOn = st.optBoolean("watchOn", true)
+                notifyPinned = st.optBoolean("notifyPinned", true)
+                feedbackOn = st.optBoolean("feedbackOn", true)
+                shakeOn = st.optBoolean("shakeOn", false)
+                lockOnLeave = st.optBoolean("lockOnLeave", true)
+                biometricOn = st.optBoolean("biometricOn", false)
+                sortMode = st.optInt("sortMode", 0)
+            }
+            val cc = root.optJSONArray("categories")
+            if (cc != null) {
+                for (i in 0 until cc.length()) {
+                    val o = cc.getJSONObject(i)
+                    customCats.add(CustomCat(o.optString("name"), o.optInt("colorIdx", 0)))
+                }
+            }
+            val cl = root.optJSONArray("clips")
+            if (cl != null) {
+                for (i in 0 until cl.length()) {
+                    val c = Clip.fromJson(cl.getJSONObject(i))
+                    if (c.imagePath != null && !File(imageDir, c.imagePath).exists()) continue
+                    clips.add(c)
+                }
+            }
+            val lg = root.optJSONArray("activity")
+            if (lg != null) {
+                for (i in 0 until lg.length()) {
+                    val o = lg.getJSONObject(i)
+                    log.add(LogEntry(o.optLong("at"), o.optString("action"), o.optString("title"), o.optString("clipId")))
+                }
+            }
+            val eg = root.optJSONObject("eggs")
+            if (eg != null) {
+                for (k in eg.keys()) eggsFound[k] = eg.optLong(k)
+            }
+            val cn = root.optJSONObject("counters")
+            if (cn != null) {
+                for (k in cn.keys()) counters[k] = cn.optInt(k)
+            }
+            sweepExpired(silent = true)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun save() {
+        try {
+            val root = JSONObject()
+            root.put("hasVault", hasVault)
+            val sec = JSONObject()
+            sec.put("pinHash", pinHash)
+            sec.put("pinSalt", pinSalt)
+            sec.put("recHash", recHash)
+            sec.put("recSalt", recSalt)
+            sec.put("hiddenPinHash", hiddenPinHash)
+            sec.put("hiddenPinSalt", hiddenPinSalt)
+            root.put("security", sec)
+            val st = JSONObject()
+            st.put("watchOn", watchOn)
+            st.put("notifyPinned", notifyPinned)
+            st.put("feedbackOn", feedbackOn)
+            st.put("shakeOn", shakeOn)
+            st.put("lockOnLeave", lockOnLeave)
+            st.put("biometricOn", biometricOn)
+            st.put("sortMode", sortMode)
+            root.put("settings", st)
+            val cc = JSONArray()
+            for (c in customCats) cc.put(JSONObject().put("name", c.name).put("colorIdx", c.colorIdx))
+            root.put("categories", cc)
+            val cl = JSONArray()
+            for (c in clips) cl.put(c.toJson())
+            root.put("clips", cl)
+            val lg = JSONArray()
+            for (e in log.take(200)) lg.put(JSONObject().put("at", e.at).put("action", e.action).put("title", e.title).put("clipId", e.clipId))
+            root.put("activity", lg)
+            val eg = JSONObject()
+            for ((k, v) in eggsFound) eg.put(k, v)
+            root.put("eggs", eg)
+            val cn = JSONObject()
+            for ((k, v) in counters) cn.put(k, v)
+            root.put("counters", cn)
+            val tmp = File(app.filesDir, "clips.json.tmp")
+            tmp.writeText(root.toString())
+            tmp.renameTo(file)
+        } catch (_: Throwable) {
+        }
+        rev += 1
+        if (!loading) try { WidgetUpdater.update(app) } catch (_: Throwable) {}
+    }
+
+    private fun addLog(action: String, clip: Clip?) {
+        log.add(0, LogEntry(System.currentTimeMillis(), action, clip?.displayName() ?: "", clip?.id ?: ""))
+        while (log.size > 200) log.removeAt(log.size - 1)
+    }
+
+    // ---------- security ----------
+
+    private fun hash(salt: String, value: String): String = ClipUtil.sha256(salt + ":" + value)
+
+    private fun newSalt(): String {
+        val b = ByteArray(16)
+        token.nextBytes(b)
+        return b.joinToString("") { "%02x".format(it) }
+    }
+
+    fun newRecoveryCode(): String {
+        val sb = StringBuilder()
+        for (g in 0 until 4) {
+            if (g > 0) sb.append('-')
+            for (i in 0 until 4) sb.append(ALPHABET[token.nextInt(ALPHABET.length)])
+        }
+        return sb.toString()
+    }
+
+    private fun normRecovery(code: String): String = code.uppercase().filter { it.isLetterOrDigit() }
+
+    fun createVault(pin: String): String {
+        pinSalt = newSalt()
+        pinHash = hash(pinSalt, pin)
+        val rec = newRecoveryCode()
+        recSalt = newSalt()
+        recHash = hash(recSalt, normRecovery(rec))
+        hasVault = true
+        unlocked = true
+        save()
+        return rec
+    }
+
+    fun unlockWithPin(pin: String): Boolean {
+        if (pinHash.isNotEmpty() && hash(pinSalt, pin) == pinHash) {
+            unlocked = true
+            val n = incCounter("unlock")
+            if (n == 5) awardEgg("unlock_5")
+            save()
+            return true
+        }
+        return false
+    }
+
+    fun unlockWithBiometric(): Boolean {
+        if (!biometricOn) return false
+        unlocked = true
+        val n = incCounter("unlock")
+        if (n == 5) awardEgg("unlock_5")
+        save()
+        return true
+    }
+
+    fun verifyRecovery(code: String): Boolean = recHash.isNotEmpty() && hash(recSalt, normRecovery(code)) == recHash
+
+    fun resetPinWithRecovery(code: String, newPin: String): Boolean {
+        if (!verifyRecovery(code)) return false
+        pinSalt = newSalt()
+        pinHash = hash(pinSalt, newPin)
+        save()
+        return true
+    }
+
+    fun changePin(old: String, newPin: String): Boolean {
+        if (pinHash.isNotEmpty() && hash(pinSalt, old) != pinHash) return false
+        pinSalt = newSalt()
+        pinHash = hash(pinSalt, newPin)
+        save()
+        return true
+    }
+
+    fun setHiddenPin(pin: String) {
+        hiddenPinSalt = newSalt()
+        hiddenPinHash = hash(hiddenPinSalt, pin)
+        save()
+        awardEgg("hidden_set")
+    }
+
+    fun hasHiddenPin(): Boolean = hiddenPinHash.isNotEmpty()
+
+    fun tryHiddenPin(pin: String): Boolean {
+        if (hiddenPinHash.isNotEmpty() && hash(hiddenPinSalt, pin) == hiddenPinHash) {
+            hiddenUnlocked = true
+            save()
+            awardEgg("hidden_unlock")
+            return true
+        }
+        return false
+    }
+
+    fun lock() {
+        val was = unlocked
+        unlocked = false
+        hiddenUnlocked = false
+        if (was) {
+            val n = incCounter("lock")
+            if (n == 3) awardEgg("lock_3")
+        }
+        rev += 1
+    }
+
+    // ---------- settings ----------
+
+    fun setWatch(on: Boolean) {
+        watchOn = on
+        save()
+        WatcherCtl.sync(app)
+        awardEgg("watch_toggle")
+    }
+
+    fun setNotifyPinned(on: Boolean) { notifyPinned = on; save() }
+    fun setFeedback(on: Boolean) { feedbackOn = on; save() }
+    fun setShake(on: Boolean) {
+        shakeOn = on; save(); WatcherCtl.sync(app)
+        if (on) awardEgg("shake_on")
+    }
+    fun setLockOnLeave(on: Boolean) { lockOnLeave = on; save() }
+    fun setBiometric(on: Boolean) {
+        biometricOn = on; save()
+        if (on) awardEgg("bio_on")
+    }
+    fun cycleSort(): Int {
+        sortMode = (sortMode + 1) % 4
+        save()
+        val seen = counters["sort_seen"] ?: 0
+        val mask = seen or (1 shl sortMode)
+        counters["sort_seen"] = mask
+        if (mask == 15) awardEgg("sort_all")
+        rev += 1
+        return sortMode
+    }
+    fun sortLabel(): String = when (sortMode) { 0 -> "NEWEST"; 1 -> "OLDEST"; 2 -> "A-Z"; else -> "MOST USED" }
+
+    fun feedback(strong: Boolean = false) {
+        if (!feedbackOn) return
+        try {
+            val v = app.getSystemService(Vibrator::class.java)
+            if (v != null && v.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(if (strong) 45 else 18, VibrationEffect.DEFAULT_AMPLITUDE))
+                else @Suppress("DEPRECATION") v.vibrate(if (strong) 45 else 18)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val t = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
+            t.startTone(if (strong) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP, 70)
+            main.postDelayed({ try { t.release() } catch (_: Throwable) {} }, 300)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ---------- capture ----------
+
+    fun isSelfCopy(text: String, label: String): Boolean {
+        if (label == "Clip Vault") return true
+        return text == lastSelfCopy && System.currentTimeMillis() - lastSelfCopyAt < 3000
+    }
+
+    fun captureText(raw: String, source: String = "Clipboard"): Clip? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        if (text.length > 100_000) return null
+        if (text == lastSelfCopy && System.currentTimeMillis() - lastSelfCopyAt < 2500) return null
+        val existing = clips.firstOrNull { it.imagePath == null && it.text == text }
+        if (existing != null) {
+            existing.seenCount += 1
+            existing.sourceApp = if (source.isNotBlank()) source else existing.sourceApp
+            freshId = existing.id
+            addLog("SEEN AGAIN", existing)
+            save()
+            feedback(false)
+            return existing
+        }
+        val type = ClipUtil.detectType(text, false)
+        val c = Clip(
+            id = UUID.randomUUID().toString(),
+            text = text,
+            type = type,
+            category = type.category,
+            sensitive = type == ClipType.CODE,
+            createdAt = System.currentTimeMillis(),
+            sourceApp = source
+        )
+        clips.add(0, c)
+        freshId = c.id
+        addLog("COPIED", c)
+        save()
+        feedback(false)
+        awardEgg("first_clip")
+        incCounter("captured")
+        if (clips.size >= 10) awardEgg("clips_10")
+        if (clips.size >= 28) awardEgg("clips_28")
+        if (clips.size >= 50) awardEgg("clips_50")
+        if (clips.size >= 100) awardEgg("clips_100")
+        when (type) {
+            ClipType.LINK -> { val n = incCounter("link"); if (n >= 5) awardEgg("link_5") }
+            ClipType.CODE -> { val n = incCounter("code"); if (n >= 5) awardEgg("code_5") }
+            ClipType.IMAGE -> { val n = incCounter("image"); if (n >= 3) awardEgg("image_3") }
+            else -> {}
+        }
+        return c
+    }
+
+    private fun saveImageFromUri(uri: Uri): Pair<String, String>? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            val maxDim = maxOf(opts.outWidth, opts.outHeight)
+            if (maxDim > 0) while (maxDim / sample > 1600) sample *= 2
+            val o2 = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
+            val name = "img_" + UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
+            val f = File(imageDir, name)
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            val bytes = f.readBytes()
+            Pair(name, ClipUtil.md5(bytes))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun captureImage(uri: Uri, source: String = "Clipboard"): Clip? {
+        val saved = saveImageFromUri(uri) ?: return null
+        val name = saved.first
+        val md5 = saved.second
+        val existing = clips.firstOrNull { it.imagePath != null && it.hash == md5 }
+        if (existing != null) {
+            existing.seenCount += 1
+            freshId = existing.id
+            addLog("SEEN AGAIN", existing)
+            try { File(imageDir, name).delete() } catch (_: Throwable) {}
+            save()
+            feedback(false)
+            return existing
+        }
+        val c = Clip(
+            id = UUID.randomUUID().toString(),
+            text = "",
+            imagePath = name,
+            type = ClipType.IMAGE,
+            category = "Images",
+            createdAt = System.currentTimeMillis(),
+            sourceApp = source,
+            hash = md5
+        )
+        clips.add(0, c)
+        freshId = c.id
+        addLog("IMAGE COPIED", c)
+        save()
+        feedback(false)
+        awardEgg("first_clip")
+        awardEgg("first_image")
+        val n = incCounter("image")
+        if (n >= 3) awardEgg("image_3")
+        if (clips.size >= 10) awardEgg("clips_10")
+        if (clips.size >= 28) awardEgg("clips_28")
+        if (clips.size >= 50) awardEgg("clips_50")
+        if (clips.size >= 100) awardEgg("clips_100")
+        return c
+    }
+
+    fun captureClipboard(source: String = "Clipboard"): Boolean {
+        return try {
+            val cm = app.getSystemService(ClipboardManager::class.java) ?: return false
+            if (!cm.hasPrimaryClip()) return false
+            val data = cm.primaryClip ?: return false
+            val label = data.description?.label?.toString() ?: ""
+            if (label == "Clip Vault") return false
+            if (data.itemCount <= 0) return false
+            val item = data.getItemAt(0)
+            val uri = item.uri
+            if (uri != null) {
+                val c = captureImage(uri, source)
+                return c != null
+            }
+            val txt = item.text?.toString() ?: item.coerceToText(app)?.toString() ?: ""
+            if (txt.isBlank()) return false
+            if (isSelfCopy(txt, label)) return false
+            val c = captureText(txt, source)
+            return c != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun captureFromShare(text: String?): Clip? {
+        if (text.isNullOrBlank()) return null
+        return captureText(text, "Shared")
+    }
+
+    fun captureFromShareUri(uri: Uri?): Clip? {
+        if (uri == null) return null
+        return captureImage(uri, "Shared")
+    }
+
+    // ---------- clip actions ----------
+
+    fun find(id: String): Clip? = clips.firstOrNull { it.id == id }
+
+    fun copyClip(id: String): Boolean {
+        val c = find(id) ?: return false
+        return try {
+            val cm = app.getSystemService(ClipboardManager::class.java) ?: return false
+            if (c.imagePath != null) {
+                val f = File(imageDir, c.imagePath!!)
+                val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", f)
+                val data = ClipData.newUri(app.contentResolver, "Clip Vault", uri)
+                cm.setPrimaryClip(data)
+            } else {
+                cm.setPrimaryClip(ClipData.newPlainText("Clip Vault", c.text))
+                lastSelfCopy = c.text
+                lastSelfCopyAt = System.currentTimeMillis()
+            }
+            c.useCount += 1
+            c.lastUsedAt = System.currentTimeMillis()
+            addLog("COPIED OUT", c)
+            save()
+            val n = incCounter("copy_out")
+            awardEgg("first_copy")
+            if (n >= 10) awardEgg("copy_10")
+            if (n >= 28) awardEgg("copy_28")
+            lastMsg = "[SYSTEM] Copied - paste anywhere"
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun clipboardText(): String {
+        return try {
+            val cm = app.getSystemService(ClipboardManager::class.java)
+            if (cm == null || !cm.hasPrimaryClip()) "" else {
+                val d = cm.primaryClip
+                val item = if (d != null && d.itemCount > 0) d.getItemAt(0) else null
+                val label = d?.description?.label?.toString() ?: ""
+                if (label == "Clip Vault") "" else (item?.text?.toString() ?: item?.coerceToText(app)?.toString() ?: "")
+            }
+        } catch (_: Throwable) { "" }
+    }
+
+    fun appendFromClipboard(id: String): Boolean {
+        val c = find(id) ?: return false
+        val txt = clipboardText()
+        if (txt.isBlank()) {
+            lastMsg = "Clipboard is empty"
+            return false
+        }
+        if (c.text.contains(txt)) {
+            lastMsg = "Already in this clip"
+            return false
+        }
+        c.text = if (c.text.isBlank()) txt else c.text + "\n" + txt
+        c.type = ClipUtil.detectType(c.text, false)
+        c.useCount += 1
+        c.lastUsedAt = System.currentTimeMillis()
+        addLog("APPENDED", c)
+        save()
+        awardEgg("first_append")
+        lastMsg = "Appended clipboard text"
+        return true
+    }
+
+    fun retype(c: Clip) {
+        c.type = ClipUtil.detectType(c.text, c.imagePath != null)
+    }
+
+    fun toggleFavorite(id: String): Boolean {
+        val c = find(id) ?: return false
+        c.favorite = !c.favorite
+        if (c.favorite) {
+            awardEgg("first_fav")
+            val n = incCounter("fav")
+            if (n >= 5) awardEgg("fav_5")
+        }
+        save()
+        feedback(false)
+        return c.favorite
+    }
+
+    fun togglePin(id: String): Boolean {
+        val c = find(id) ?: return false
+        c.pinned = !c.pinned
+        if (c.pinned) {
+            awardEgg("first_pin")
+            val n = incCounter("pin")
+            if (n >= 3) awardEgg("pin_3")
+        }
+        save()
+        lastMsg = if (c.pinned) "Pinned to top" else "Unpinned"
+        return c.pinned
+    }
+
+    fun rename(id: String, name: String): Boolean {
+        val c = find(id) ?: return false
+        c.title = name.trim()
+        save()
+        if (c.title.isNotBlank()) {
+            awardEgg("first_rename")
+            lastMsg = "Renamed to ${c.title}"
+        } else {
+            lastMsg = "Name cleared"
+        }
+        return true
+    }
+
+    fun setCategory(id: String, cat: String) {
+        val c = find(id) ?: return
+        c.category = cat
+        save()
+        lastMsg = "Moved to $cat"
+    }
+
+    fun setTags(id: String, raw: String) {
+        val c = find(id) ?: return
+        val tags = raw.split(",", " ").map { it.trim().trimStart('#') }.filter { it.isNotBlank() }.distinct().take(10)
+        c.tags = tags
+        save()
+        if (tags.isNotEmpty()) {
+            val n = incCounter("tags")
+            if (n >= 3) awardEgg("tags_3")
+        }
+        lastMsg = if (tags.isEmpty()) "Tags cleared" else "Tags saved"
+    }
+
+    fun toggleHidden(id: String): Boolean {
+        val c = find(id) ?: return false
+        c.hidden = !c.hidden
+        save()
+        lastMsg = if (c.hidden) "Hidden - needs the secret PIN" else "No longer hidden"
+        return c.hidden
+    }
+
+    fun setSensitive(id: String, on: Boolean) {
+        val c = find(id) ?: return
+        c.sensitive = on
+        if (on && c.expiryAt == null) c.expiryAt = System.currentTimeMillis() + 24L * 3600_000L
+        if (!on) c.expiryAt = null
+        save()
+    }
+
+    fun setExpiry(id: String, hours: Long?) {
+        val c = find(id) ?: return
+        c.expiryAt = if (hours == null || hours <= 0) null else System.currentTimeMillis() + hours * 3600_000L
+        save()
+    }
+
+    fun deleteClip(id: String) {
+        val c = find(id) ?: return
+        if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+        clips.remove(c)
+        if (freshId == id) freshId = null
+        addLog("DELETED", c)
+        save()
+        awardEgg("first_delete")
+        lastMsg = "Clip deleted"
+    }
+
+    fun clearAll() {
+        for (c in clips) if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+        clips.clear()
+        freshId = null
+        addLog("CLEARED ALL", null)
+        save()
+        awardEgg("clear_all")
+        lastMsg = "All clips cleared"
+    }
+
+    fun clearLog() {
+        log.clear()
+        save()
+        awardEgg("log_cleared")
+        lastMsg = "Activity log cleared"
+    }
+
+    fun sweepExpired(silent: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val dead = clips.filter { it.expiryAt != null && it.expiryAt!! <= now }
+        if (dead.isEmpty()) return
+        for (c in dead) {
+            if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+            clips.remove(c)
+            addLog("AUTO-DELETED", c)
+        }
+        save()
+        if (!silent) lastMsg = "${dead.size} expired clip(s) removed"
+    }
+
+    fun wordOps(id: String, op: String) {
+        val c = find(id) ?: return
+        c.text = when (op) {
+            "UPPER" -> ClipUtil.toUpper(c.text)
+            "lower" -> ClipUtil.toLower(c.text)
+            "TRIM" -> ClipUtil.trimAll(c.text)
+            "NO LINE BREAKS" -> ClipUtil.noLineBreaks(c.text)
+            else -> c.text
+        }
+        retype(c)
+        save()
+        awardEgg("first_tool")
+        val bit = when (op) { "UPPER" -> 1; "lower" -> 2; "TRIM" -> 4; else -> 8 }
+        val mask = (counters["tools"] ?: 0) or bit
+        counters["tools"] = mask
+        if (mask == 15) awardEgg("all_tools")
+        lastMsg = when (op) {
+            "UPPER" -> "Text uppercased"
+            "lower" -> "Text lowercased"
+            "TRIM" -> "Text trimmed"
+            else -> "Line breaks removed"
+        }
+    }
+
+    fun cleanLinkAction(id: String): Boolean {
+        val c = find(id) ?: return false
+        val cleaned = ClipUtil.cleanLink(c.text.trim())
+        if (cleaned == c.text.trim()) {
+            lastMsg = "No tracking to clean"
+            return false
+        }
+        c.text = cleaned
+        retype(c)
+        save()
+        awardEgg("first_clean")
+        lastMsg = "Link cleaned"
+        return true
+    }
+
+    // ---------- categories ----------
+
+    fun addCustomCat(name: String, colorIdx: Int): Boolean {
+        val n = name.trim()
+        if (n.isBlank()) { lastMsg = "Type a category name"; return false }
+        if (BUILTIN_CATS.any { it.first.equals(n, true) } || customCats.any { it.name.equals(n, true) }) {
+            lastMsg = "That category already exists"
+            return false
+        }
+        customCats.add(CustomCat(n, colorIdx))
+        save()
+        awardEgg("custom_cat")
+        lastMsg = "Category added: $n"
+        return true
+    }
+
+    fun removeCustomCat(name: String) {
+        customCats.removeAll { it.name == name }
+        for (c in clips) if (c.category == name) c.category = c.type.category
+        save()
+        awardEgg("cat_removed")
+        lastMsg = "Category removed"
+    }
+
+    fun allCategoryNames(): List<String> = BUILTIN_CATS.map { it.first } + customCats.map { it.name }
+
+    // ---------- backup ----------
+
+    private fun deriveKey(pass: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pass.toCharArray(), salt, PBKDF2_ITER, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+
+    fun exportBackup(password: String): String? {
+        return try {
+            val root = JSONObject()
+            root.put("app", "clipvault")
+            root.put("version", 1)
+            root.put("createdAt", System.currentTimeMillis())
+            val arr = JSONArray()
+            for (c in clips) {
+                val o = c.toJson()
+                if (c.imagePath != null) {
+                    val f = File(imageDir, c.imagePath!!)
+                    if (f.exists()) o.put("imageB64", android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP))
+                }
+                arr.put(o)
+            }
+            root.put("clips", arr)
+            val cats = JSONArray()
+            for (cc in customCats) cats.put(JSONObject().put("name", cc.name).put("colorIdx", cc.colorIdx))
+            root.put("categories", cats)
+            val plain = root.toString().toByteArray(Charsets.UTF_8)
+            val salt = ByteArray(16).also { token.nextBytes(it) }
+            val iv = ByteArray(12).also { token.nextBytes(it) }
+            val key = deriveKey(password, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            val ct = cipher.doFinal(plain)
+            val out = JSONObject()
+            out.put("app", "clipvault")
+            out.put("version", 1)
+            out.put("salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+            out.put("iv", android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
+            out.put("ct", android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP))
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val f = File(exportDir, "clipvault-backup-$stamp.cvault")
+            f.writeText(out.toString())
+            awardEgg("export_1")
+            f.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun importBackup(raw: String, password: String): Int? {
+        return try {
+            val outer = JSONObject(raw)
+            if (outer.optString("app") != "clipvault") return null
+            val salt = android.util.Base64.decode(outer.getString("salt"), android.util.Base64.NO_WRAP)
+            val iv = android.util.Base64.decode(outer.getString("iv"), android.util.Base64.NO_WRAP)
+            val ct = android.util.Base64.decode(outer.getString("ct"), android.util.Base64.NO_WRAP)
+            val key = deriveKey(password, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            val plain = String(cipher.doFinal(ct), Charsets.UTF_8)
+            val inner = JSONObject(plain)
+            var count = 0
+            val arr = inner.optJSONArray("clips") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val c = Clip.fromJson(o)
+                if (imagePathPresent(o)) {
+                    val b64 = o.optString("imageB64", "")
+                    if (b64.isNotEmpty()) {
+                        val f = File(imageDir, c.imagePath!!)
+                        if (!f.exists()) f.writeBytes(android.util.Base64.decode(b64, android.util.Base64.NO_WRAP))
+                    }
+                }
+                val dup = clips.any { it.id == c.id || (c.imagePath == null && it.imagePath == null && it.text == c.text) || (c.imagePath != null && it.hash.isNotEmpty() && it.hash == c.hash) }
+                if (!dup) {
+                    if (c.imagePath != null && !File(imageDir, c.imagePath!!).exists()) continue
+                    clips.add(c)
+                    count += 1
+                }
+            }
+            val cats = inner.optJSONArray("categories")
+            if (cats != null) {
+                for (i in 0 until cats.length()) {
+                    val o = cats.getJSONObject(i)
+                    val n = o.optString("name")
+                    if (n.isNotBlank() && customCats.none { it.name == n } && BUILTIN_CATS.none { it.first == n }) {
+                        customCats.add(CustomCat(n, o.optInt("colorIdx", 0)))
+                    }
+                }
+            }
+            if (count > 0) awardEgg("import_1")
+            save()
+            count
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun imagePathPresent(o: JSONObject): Boolean = o.has("imagePath") && !o.isNull("imagePath") && o.optString("imagePath").isNotEmpty()
+
+    // ---------- eggs ----------
+
+    fun incCounter(key: String): Int {
+        val n = (counters[key] ?: 0) + 1
+        counters[key] = n
+        return n
+    }
+
+    fun counter(key: String): Int = counters[key] ?: 0
+
+    fun awardEgg(id: String) {
+        if (eggsFound.containsKey(id)) return
+        val egg = Eggs.byId(id) ?: return
+        eggsFound[id] = System.currentTimeMillis()
+        eggFxTitle = egg.name
+        eggFxSub = Eggs.reaction(id)
+        eggFxTick += 1
+        confettiTick += 1
+        lastMsg = "\uD83E\uDD5A ${eggsFound.size}/${Eggs.total()} eggs found"
+        feedback(true)
+        val found = eggsFound.size
+        if (found >= 3) awardEgg("egg_3_found")
+        if (found >= 10) awardEgg("egg_10_found")
+        if (found >= 28) awardEgg("egg_28_found")
+        if (found >= 50) awardEgg("egg_50_found")
+        if (found >= 100) awardEgg("egg_100_found")
+        if (eggsFound.size >= Eggs.total()) awardEgg("egg_all_found")
+        save()
+    }
+
+    fun checkDateEggs() {
+        val cal = Calendar.getInstance()
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minute = cal.get(Calendar.MINUTE)
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        if (month == 8 && day == 28) awardEgg("date_birthday")
+        if (dow == Calendar.FRIDAY) awardEgg("date_friday")
+        if (month == 1 && day == 1) awardEgg("date_newyear")
+        if (day == 28) awardEgg("date_28")
+        if (hour in 0..4) awardEgg("date_midnight")
+        if (hour == 10 && minute == 10) awardEgg("date_1010")
+        if (hour == 3) awardEgg("date_3am")
+        if (dow == Calendar.SATURDAY) awardEgg("date_weekend")
+        if (day == 1) awardEgg("date_first_day")
+        if (month == 7) awardEgg("date_summer")
+    }
+}

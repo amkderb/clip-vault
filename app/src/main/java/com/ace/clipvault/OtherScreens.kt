@@ -1,0 +1,665 @@
+package com.ace.clipvault
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CategoriesScreen(store: ClipStore) {
+    val rev = store.rev
+    var newName by remember { mutableStateOf("") }
+    var colorIdx by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "CATEGORIES", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                modifier = Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { store.awardEgg("lp_cat_title") })
+            )
+            Text("${store.clips.size} CLIPS", color = C.Muted, fontSize = 11.sp)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            KCard(accent = C.Mint) {
+                SectionTitle("NEW CUSTOM CATEGORY", color = C.Mint)
+                KField(newName, { newName = it }, "Category name", "New category name")
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    for (i in C.ColorNames.indices) {
+                        PChip(C.ColorNames[i], colorIdx == i, C.byIdx(i)) { colorIdx = i }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PButton("ADD CATEGORY", modifier = Modifier.fillMaxWidth()) {
+                    if (store.addCustomCat(newName, colorIdx)) {
+                        newName = ""
+                        colorIdx = (colorIdx + 1) % C.AppColors.size
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SectionTitle("BUILT-IN CATEGORIES", right = "AUTO-SORTED")
+            for (b in BUILTIN_CATS) {
+                val name = b.first
+                val col = CatColors.colorOf(name, store.customCats)
+                val count = store.clips.count { it.category == name }
+                KCard(accent = col) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RankBadge(CatColors.rankOf(name, store.customCats), col, 26)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(builtinFull(name), color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("Auto-detected clips", color = C.Muted, fontSize = 10.sp)
+                        }
+                        Text("$count", color = col, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            if (store.customCats.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("CUSTOM CATEGORIES")
+                for (cc in store.customCats.toList()) {
+                    val col = CatColors.colorOf(cc.name, store.customCats)
+                    val count = store.clips.count { it.category == cc.name }
+                    KCard(accent = col) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RankBadge(CatColors.rankOf(cc.name, store.customCats), col, 26)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(cc.name, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("$count clip(s)", color = C.Muted, fontSize = 10.sp)
+                            }
+                            SmallBtn("REMOVE", C.Danger) { store.removeCustomCat(cc.name) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ActivityScreen(store: ClipStore) {
+    val rev = store.rev
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "ACTIVITY", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                modifier = Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { store.awardEgg("lp_act_title") })
+            )
+            PGhostButton("CLEAR LOG", onClick = { store.clearLog() })
+        }
+        Text("Paste & usage log · ${store.log.size} events", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (store.log.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VaultIcon(54)
+                Spacer(Modifier.height(8.dp))
+                Text("No activity yet", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Copies, copies back, edits and deletes show up here", color = C.Muted, fontSize = 11.sp)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(store.log.toList()) { e ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(3.dp)).background(C.Card)
+                            .border(1.dp, C.Border, RoundedCornerShape(3.dp)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(3.dp).height(26.dp).background(if (e.action.contains("COPIED")) C.Mint else C.Gold))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e.action, color = C.Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Text(if (e.title.isBlank()) "(vault)" else e.title, color = C.Text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(ClipUtil.timeAgo(e.at), color = C.Dim, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
+    val rev = store.rev
+    val ctx = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
+    var verTaps by remember { mutableStateOf(0) }
+    val bioAvail = remember { hasBiometric(ctx) }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        Text(
+            "SETTINGS", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp,
+            modifier = Modifier.padding(bottom = 10.dp).combinedClickable(onClick = {}, onLongClick = { store.awardEgg("lp_more_title") })
+        )
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            SectionTitle("SECURITY")
+            KCard {
+                PButton("LOCK NOW", modifier = Modifier.fillMaxWidth()) { store.lock() }
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("Instant lock when leaving", "Locks as soon as the app leaves the screen or the phone sleeps", store.lockOnLeave) { store.setLockOnLeave(it) }
+                if (bioAvail) {
+                    SwitchRow("Fingerprint unlock", "Use the sensor instead of your PIN", store.biometricOn) { store.setBiometric(it) }
+                } else {
+                    Text("Fingerprint unlock is not available on this phone (no enrolled fingerprint).", color = C.Dim, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PGhostButton("CHANGE PIN", modifier = Modifier.weight(1f)) { onNav(Route.ChangePin) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("HIDDEN PIN", modifier = Modifier.weight(1f), fg = C.Violet) { onNav(Route.HiddenPin) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("CAPTURE")
+            KCard(accent = if (store.watchOn) C.Mint else C.Border) {
+                Text(
+                    if (store.watchOn) "Clipboard watcher: ON" else "Clipboard watcher: OFF",
+                    color = if (store.watchOn) C.Mint else C.Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                SwitchRow("Auto-save clipboard", "Save every copy while the watcher runs (shows a notification)", store.watchOn) { store.setWatch(it) }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Android 10+ blocks apps from reading the clipboard in the background. So Clip Vault saves every copy when you open it, when you share to it, from the Quick Settings tile, and while its watcher or accessibility helper is allowed by your phone.",
+                    color = C.Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                PButton("OPEN ACCESSIBILITY SETTINGS", modifier = Modifier.fillMaxWidth()) {
+                    try {
+                        ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Throwable) {
+                        store.lastMsg = "Couldn't open settings"
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PGhostButton("QUICK SETTINGS TILE", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+                    store.lastMsg = "Add the 'Save clipboard' tile from Quick Settings"
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Tile: edit Quick Settings → add 'Save clipboard'. Share any text or image to Clip Vault from another app, or long-press the app icon for Quick note.", color = C.Dim, fontSize = 10.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("FEEDBACK")
+            KCard {
+                SwitchRow("Vibration & sound on save", "Small buzz and beep when a clip lands", store.feedbackOn) { store.setFeedback(it) }
+                SwitchRow("Shake to save", "Shake the phone to save the current clipboard while the watcher runs", store.shakeOn) { store.setShake(it) }
+                SwitchRow("Pinned clip in notifications", "Show the pinned clip with a COPY button in the watcher notification", store.notifyPinned) { store.setNotifyPinned(it) }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("EASTER EGGS", color = C.Violet)
+            KCard(accent = C.Violet) {
+                Row(Modifier.fillMaxWidth().combinedClickable(onClick = { onNav(Route.EggsLog) }, onLongClick = { store.awardEgg("lp_counter") }), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("EGGS FOUND", color = C.Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("${store.eggsFound.size} / ${Eggs.total()}", color = C.Gold, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    }
+                    PGhostButton("EGGS LOG", fg = C.Gold, onClick = { onNav(Route.EggsLog) })
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("One egg is featured every day with a hint. Found ones get scratched off the log.", color = C.Muted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("BACKUP & DATA")
+            KCard {
+                PGhostButton("ENCRYPTED BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { onNav(Route.Backup) }
+                Spacer(Modifier.height(8.dp))
+                if (!confirmClear) {
+                    PGhostButton("CLEAR ALL CLIPS", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { confirmClear = true }
+                } else {
+                    Text("CLEAR EVERYTHING?", color = C.Danger, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        PButton("YES, CLEAR ALL", modifier = Modifier.weight(1f), bg = C.Danger, fg = C.Text) {
+                            store.clearAll()
+                            confirmClear = false
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("CANCEL", modifier = Modifier.weight(1f)) { confirmClear = false }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            Box(
+                Modifier.fillMaxWidth()
+                    .combinedClickable(
+                        onClick = {
+                            verTaps += 1
+                            if (verTaps >= 7) store.awardEgg("version_7")
+                            if (verTaps >= 14) store.awardEgg("version_14")
+                        },
+                        onLongClick = { store.awardEgg("version_long") }
+                    ).padding(6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("CLIP VAULT v1.0", color = C.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("System interface · on-phone only · no internet permission · no account · never Google Play", color = C.Dim, fontSize = 9.sp, textAlign = TextAlign.Center)
+                    Text("// the vault has no exit, only more clips", color = C.Dim, fontSize = 9.sp)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    var expPw by remember { mutableStateOf("") }
+    var expPath by remember { mutableStateOf("") }
+    var expErr by remember { mutableStateOf("") }
+    var importRaw by remember { mutableStateOf("") }
+    var importName by remember { mutableStateOf("") }
+    var impPw by remember { mutableStateOf("") }
+    var impErr by remember { mutableStateOf("") }
+    var impMsg by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                importRaw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                importName = uri.lastPathSegment ?: "backup file"
+                impErr = if (importRaw.isEmpty()) "That file is empty" else ""
+                impMsg = ""
+            } catch (_: Throwable) {
+                impErr = "Couldn't read that file"
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.clip(RoundedCornerShape(3.dp)).background(C.Card2).border(1.dp, C.Border, RoundedCornerShape(3.dp)).clickScale { onBack() }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("← BACK", color = C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "ENCRYPTED BACKUP", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 19.sp,
+                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { store.awardEgg("lp_backup_title") })
+            )
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            KCard(accent = C.Mint) {
+                SectionTitle("EXPORT", color = C.Mint)
+                Text("Write an encrypted copy of every clip and image to a file. It opens only with the backup password you type here - nobody can reset it.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                KField(expPw, { expPw = it; expErr = "" }, "Backup password (min 4)", "Export password field", secret = true)
+                if (expErr.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(expErr, color = C.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                PButton("EXPORT BACKUP", modifier = Modifier.fillMaxWidth()) {
+                    if (expPw.length < 4) {
+                        expErr = "Use at least 4 characters"
+                    } else {
+                        val p = store.exportBackup(expPw)
+                        if (p == null) {
+                            expErr = "Couldn't write the backup"
+                        } else {
+                            expPath = p
+                            expErr = ""
+                            store.lastMsg = "[SYSTEM] Backup saved"
+                        }
+                    }
+                }
+                if (expPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved backup:", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(File(expPath).name, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(expPath, color = C.Dim, fontSize = 9.sp)
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("SHARE BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                        try {
+                            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(expPath))
+                            val i = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/octet-stream"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            store.awardEgg("backup_share")
+                            ctx.startActivity(Intent.createChooser(i, "Share backup"))
+                        } catch (_: Throwable) {
+                            store.lastMsg = "Couldn't share"
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Gold) {
+                SectionTitle("IMPORT")
+                Text("Pick a Clip Vault .cvault backup and enter its password. Clips merge into this vault; nothing already here is deleted.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                PGhostButton("CHOOSE BACKUP FILE", modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
+                if (importName.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("File: $importName", color = C.Mint, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    KField(impPw, { impPw = it; impErr = "" }, "Backup password", "Import password field", secret = true)
+                    Spacer(Modifier.height(8.dp))
+                    PButton("IMPORT & MERGE", modifier = Modifier.fillMaxWidth()) {
+                        val n = store.importBackup(importRaw, impPw)
+                        if (n == null) {
+                            impErr = "Wrong password or not a Clip Vault backup"
+                        } else {
+                            impMsg = "Imported $n clips"
+                            impErr = ""
+                            importRaw = ""
+                        }
+                    }
+                }
+                if (impErr.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(impErr, color = C.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                if (impMsg.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(impMsg, color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickNoteScreen(store: ClipStore, onBack: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("QUICK NOTE", onBack = onBack)
+        KCard(accent = C.Mint) {
+            Text("[SYSTEM] Write anything, it saves as a Text clip", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            KField(text, { text = it }, "Note", "Quick note field", multiline = true)
+            Spacer(Modifier.height(10.dp))
+            PButton("SAVE NOTE", modifier = Modifier.fillMaxWidth()) {
+                if (text.isNotBlank()) {
+                    val c = store.captureText(text, "Quick note")
+                    if (c != null) {
+                        store.awardEgg("first_note")
+                        val n = store.incCounter("notes")
+                        if (n >= 5) store.awardEgg("note_5")
+                        store.lastMsg = "[SYSTEM] Note saved"
+                    }
+                    onBack()
+                } else {
+                    store.lastMsg = "Write something first"
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChangePinScreen(store: ClipStore, onBack: () -> Unit) {
+    var stage by remember { mutableStateOf("old") }
+    var oldPin by remember { mutableStateOf("") }
+    var newPin1 by remember { mutableStateOf("") }
+    var newPin2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(newPin1) {
+        if (stage == "new" && newPin1.length == 6) {
+            newPin2 = ""
+            error = ""
+            stage = "confirm"
+        }
+    }
+    LaunchedEffect(newPin2) {
+        if (stage == "confirm" && newPin2.length == 6) {
+            if (newPin2 != newPin1) {
+                error = "PINs didn't match - start again"
+                newPin1 = ""
+                newPin2 = ""
+                stage = "new"
+            } else if (store.changePin(oldPin, newPin1)) {
+                store.lastMsg = "[SYSTEM] PIN changed"
+                onBack()
+            } else {
+                error = "Old PIN was wrong"
+                oldPin = ""
+                newPin1 = ""
+                newPin2 = ""
+                stage = "old"
+            }
+        }
+    }
+    when (stage) {
+        "old" -> PinEntry(
+            title = "ENTER CURRENT PIN",
+            sub = "Check it is you before changing",
+            pin = oldPin,
+            error = error,
+            onDigit = { if (oldPin.length < 6) oldPin += it },
+            onBackspace = { oldPin = oldPin.dropLast(1) },
+            onBack = onBack
+        )
+        "new" -> PinEntry(
+            title = "CHOOSE A NEW PIN",
+            sub = "6 new digits for your vault",
+            pin = newPin1,
+            error = error,
+            onDigit = { if (newPin1.length < 6) newPin1 += it },
+            onBackspace = { newPin1 = newPin1.dropLast(1) },
+            onBack = { stage = "old"; newPin1 = ""; error = "" }
+        )
+        else -> PinEntry(
+            title = "CONFIRM NEW PIN",
+            sub = "Type the same 6 digits again",
+            pin = newPin2,
+            error = error,
+            onDigit = { if (newPin2.length < 6) newPin2 += it },
+            onBackspace = { newPin2 = newPin2.dropLast(1) },
+            onBack = { stage = "new"; newPin2 = ""; newPin1 = ""; error = "" }
+        )
+    }
+}
+
+@Composable
+fun HiddenPinScreen(store: ClipStore, onBack: () -> Unit) {
+    val has = remember { store.hasHiddenPin() }
+    var stage by remember { mutableStateOf(if (has) "verify" else "set1") }
+    var p1 by remember { mutableStateOf("") }
+    var p2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(p1) {
+        if (stage == "set1" && p1.length == 6) {
+            p2 = ""
+            error = ""
+            stage = "set2"
+        }
+    }
+    LaunchedEffect(p2) {
+        if (stage == "set2" && p2.length == 6) {
+            if (p2 == p1) {
+                store.setHiddenPin(p1)
+                store.lastMsg = "[SYSTEM] Hidden PIN set"
+                onBack()
+            } else {
+                error = "PINs didn't match - try again"
+                p1 = ""
+                p2 = ""
+                stage = "set1"
+            }
+        }
+    }
+    when (stage) {
+        "verify" -> PinEntry(
+            title = "ENTER HIDDEN PIN",
+            sub = "Unlocks your hidden clips until the app locks",
+            pin = p1,
+            error = error,
+            onDigit = { if (p1.length < 6) p1 += it },
+            onBackspace = { p1 = p1.dropLast(1) },
+            onBack = onBack
+        )
+        "set1" -> PinEntry(
+            title = "SET A HIDDEN PIN",
+            sub = "A second secret 6-digit PIN for hidden clips",
+            pin = p1,
+            error = error,
+            onDigit = { if (p1.length < 6) p1 += it },
+            onBackspace = { p1 = p1.dropLast(1) },
+            onBack = onBack
+        )
+        else -> PinEntry(
+            title = "CONFIRM HIDDEN PIN",
+            sub = "Type the same 6 digits again",
+            pin = p2,
+            error = error,
+            onDigit = { if (p2.length < 6) p2 += it },
+            onBackspace = { p2 = p2.dropLast(1) },
+            onBack = { stage = "set1"; p2 = ""; p1 = ""; error = "" }
+        )
+    }
+    // verify handling
+    if (stage == "verify") {
+        LaunchedEffect(p1) {
+            if (p1.length == 6) {
+                if (store.tryHiddenPin(p1)) {
+                    store.lastMsg = "[SYSTEM] Hidden clips unlocked"
+                    onBack()
+                } else {
+                    error = "Wrong hidden PIN - try again"
+                    p1 = ""
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EggsLogScreen(store: ClipStore, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { store.awardEgg("egg_log_open") }
+    val daily = Eggs.daily(store.eggsFound.keys)
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("EGGS", onBack = onBack, right = "${store.eggsFound.size}/${Eggs.total()}")
+        KCard(accent = C.Violet) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("EGG OF THE DAY", color = C.Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.height(3.dp))
+                    if (daily != null) Text("HINT: ${daily.hint}", color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    else Text("All ${Eggs.total()} eggs found!", color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Find eggs in any order - each one is scratched off the log the moment you find it. The daily hint only picks from eggs you have not found yet.", color = C.Muted, fontSize = 10.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(Eggs.all) { egg ->
+                val ts = store.eggsFound[egg.id]
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 5.dp).clip(RoundedCornerShape(3.dp))
+                        .background(if (ts != null) C.Card else C.Bg2)
+                        .border(1.dp, if (ts != null) C.Gold.copy(alpha = 0.5f) else C.Border, RoundedCornerShape(3.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (ts != null) "\u2713" else "?", color = if (ts != null) C.Gold else C.Dim, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (ts != null) egg.name else "???",
+                        color = if (ts != null) C.Text else C.Muted,
+                        fontSize = 12.sp, fontWeight = if (ts != null) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (ts != null) Text(ClipUtil.shortDate(ts), color = C.Dim, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SplashOverlay(onDone: () -> Unit) {
+    val store = runCatching { ClipStore.get(LocalContext.current) }.getOrNull()
+    val scale = remember { Animatable(0.72f) }
+    val alpha = remember { Animatable(0f) }
+    val door = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        alpha.animateTo(1f, androidx.compose.animation.core.tween(280))
+        scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f))
+        door.animateTo(1f, androidx.compose.animation.core.tween(520))
+        delay(620)
+        onDone()
+    }
+    Box(
+        Modifier.fillMaxSize().background(C.Bg)
+            .clickable {
+                if (store != null) {
+                    val n = store.incCounter("splash_tap")
+                    if (n >= 5) store.awardEgg("splash_tap_5")
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            VaultIcon(120, glow = true)
+            Spacer(Modifier.height(14.dp))
+            Text("CLIP VAULT", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 32.sp, letterSpacing = 3.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("[ SYSTEM LOADING… ]", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("ARISE.", color = C.Mint.copy(alpha = door.value * 0.5f), fontSize = 10.sp, letterSpacing = 4.sp)
+        }
+    }
+}

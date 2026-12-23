@@ -1,0 +1,351 @@
+package com.ace.clipvault
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import java.io.File
+
+@Composable
+fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val clip = store.find(clipId)
+    if (clip == null) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            ScreenHeader("CLIP", onBack = onBack)
+            Text("This clip is gone", color = C.Muted, fontSize = 13.sp)
+        }
+        return
+    }
+    var revealed by remember(clipId) { mutableStateOf(false) }
+    var name by remember(clipId) { mutableStateOf(clip.title) }
+    var tags by remember(clipId) { mutableStateOf(clip.tags.joinToString(", ")) }
+    var confirmDel by remember(clipId) { mutableStateOf(false) }
+    var qrBitmap by remember(clipId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var qrResult by remember(clipId) { mutableStateOf("") }
+    val catColor = CatColors.colorOf(clip.category, store.customCats)
+    val rev = store.rev
+    val rank = CatColors.rankOf(clip.category, store.customCats)
+
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader(if (clip.isMaskedNow() && !revealed) "SENSITIVE CLIP" else clip.displayName(), onBack = onBack, right = rank)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            // content
+            KCard(accent = catColor) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypeBadge(clip.type, 36)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (clip.isMaskedNow() && !revealed) "Sensitive clip" else clip.displayName(), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${clip.category} · RANK $rank · ${ClipUtil.timeAgo(clip.createdAt)}",
+                            color = catColor, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (clip.imagePath != null) {
+                    val bmp = remember(clip.imagePath) { runCatching { BitmapFactory.decodeFile(File(store.imageDir, clip.imagePath!!).absolutePath) }.getOrNull() }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Clip image",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
+                                .clip(RoundedCornerShape(3.dp)).border(1.dp, C.Border, RoundedCornerShape(3.dp))
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                val masked = clip.isMaskedNow() && !revealed
+                Text(
+                    text = if (masked) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" else if (clip.text.isBlank()) "(image clip)" else clip.text,
+                    color = C.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    buildString {
+                        append("Source: ").append(if (clip.sourceApp.isBlank()) "Clipboard" else clip.sourceApp)
+                        append(" · Used ").append(clip.useCount).append("×")
+                        if (clip.seenCount > 1) append(" · SEEN BEFORE ×").append(clip.seenCount)
+                        if (clip.expiryAt != null) append(" · AUTO-DELETE IN ").append(ClipUtil.timeLeft(clip.expiryAt!!))
+                    },
+                    color = C.Dim, fontSize = 10.sp
+                )
+                if (clip.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("#" + clip.tags.joinToString(" #"), color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // actions
+            KCard {
+                Row(Modifier.fillMaxWidth()) {
+                    PButton("COPY", modifier = Modifier.weight(1f)) { store.copyClip(clip.id) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("SHARE", modifier = Modifier.weight(1f)) { shareClip(ctx, store, clip) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PGhostButton(if (clip.pinned) "UNPIN" else "PIN TO TOP", modifier = Modifier.weight(1f), fg = C.Gold) { store.togglePin(clip.id) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton(if (clip.favorite) "★ FAVOURITE" else "☆ FAVOURITE", modifier = Modifier.weight(1f), fg = C.Gold) { store.toggleFavorite(clip.id) }
+                }
+                if (clip.isMaskedNow()) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton(if (revealed) "HIDE CONTENT" else "REVEAL CONTENT", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+                        revealed = !revealed
+                    }
+                }
+                if (clip.type == ClipType.LINK || clip.text.contains("http")) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("CLEAN LINK", modifier = Modifier.fillMaxWidth(), fg = C.Mint) { store.cleanLinkAction(clip.id) }
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("OPEN LINK", modifier = Modifier.fillMaxWidth()) {
+                        try {
+                            val url = clip.text.trim().let { if (it.startsWith("http")) it else "https://$it" }
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {
+                            store.lastMsg = "No browser to open it"
+                        }
+                    }
+                }
+                if (clip.type == ClipType.NUMBER || clip.type == ClipType.ADDRESS) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("DIAL NUMBER", modifier = Modifier.fillMaxWidth()) {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + clip.text.filter { it.isDigit() || it == '+' })).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {
+                            store.lastMsg = "Couldn't open the dialer"
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PGhostButton("QR CODE", modifier = Modifier.weight(1f), fg = C.Mint) {
+                        if (clip.text.isNotBlank()) {
+                            qrBitmap = QrUtil.make(clip.text)
+                            if (qrBitmap != null) store.awardEgg("first_qr") else store.lastMsg = "Couldn't make a QR code"
+                        } else {
+                            store.lastMsg = "Images have no text for a QR code"
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("APPEND CLIPBOARD", modifier = Modifier.weight(1f)) { store.appendFromClipboard(clip.id) }
+                }
+                if (clip.imagePath != null) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("SCAN QR IN IMAGE", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                        val res = QrUtil.scan(File(store.imageDir, clip.imagePath!!).absolutePath)
+                        if (res.isNullOrBlank()) {
+                            store.lastMsg = "No QR code found in this image"
+                        } else {
+                            qrResult = res
+                            store.awardEgg("qr_scan")
+                            store.lastMsg = "[SYSTEM] QR decoded"
+                        }
+                    }
+                }
+            }
+            if (qrBitmap != null) {
+                Spacer(Modifier.height(10.dp))
+                KCard(accent = C.Gold) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("QR CODE · scan to open", color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
+                        SmallBtn("CLOSE", C.Muted) { qrBitmap = null }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val bmp = qrBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(), contentDescription = "QR code",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Made offline on this phone · no internet needed", color = C.Dim, fontSize = 10.sp)
+                }
+            }
+            if (qrResult.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                KCard(accent = C.Mint) {
+                    Text("QR RESULT", color = C.Mint, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(qrResult, color = C.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        PGhostButton("SAVE AS NEW CLIP", modifier = Modifier.weight(1f), fg = C.Mint) {
+                            store.captureText(qrResult, "QR scan")
+                            store.lastMsg = "[SYSTEM] Saved as new clip"
+                            qrResult = ""
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("DISMISS", modifier = Modifier.weight(1f)) { qrResult = "" }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // rename
+            KCard(accent = C.Gold) {
+                SectionTitle("CUSTOM NAME", color = C.Gold)
+                KField(name, { name = it }, "Clip name", "Clip name field")
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PButton("SAVE NAME", modifier = Modifier.weight(1f)) { store.rename(clip.id, name) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("CLEAR NAME", modifier = Modifier.weight(1f)) { name = ""; store.rename(clip.id, "") }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // category
+            KCard(accent = catColor) {
+                SectionTitle("CATEGORY", right = "RANK $rank", color = catColor)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    for (cn in store.allCategoryNames()) {
+                        PChip(cn, clip.category == cn, CatColors.colorOf(cn, store.customCats)) {
+                            store.setCategory(clip.id, cn)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Ranks: E Text · D Images · C Numbers · B Links · S Codes", color = C.Dim, fontSize = 10.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // tags
+            KCard {
+                SectionTitle("TAGS & FOLDERS")
+                KField(tags, { tags = it }, "Tags (comma separated)", "Tags field")
+                Spacer(Modifier.height(8.dp))
+                PButton("SAVE TAGS", modifier = Modifier.fillMaxWidth()) { store.setTags(clip.id, tags) }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // protection
+            KCard(accent = if (clip.sensitive) C.Danger else C.Border) {
+                SectionTitle("PROTECTION")
+                SwitchRow(
+                    "Sensitive clip",
+                    "Shown as dots until revealed; starts a 24h auto-delete timer",
+                    clip.sensitive
+                ) { store.setSensitive(clip.id, it) }
+                SwitchRow(
+                    "Hidden clip",
+                    "Only shows after the secret PIN is entered in Settings",
+                    clip.hidden
+                ) { store.toggleHidden(clip.id) }
+                Spacer(Modifier.height(4.dp))
+                Text("AUTO-DELETE TIMER", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("OFF", clip.expiryAt == null, C.Mint) { store.setExpiry(clip.id, null) }
+                    PChip("1 HOUR", clip.expiryAt != null && clip.expiryAt!! - System.currentTimeMillis() <= 3600_000L, C.Gold) { store.setExpiry(clip.id, 1) }
+                    PChip("24 HOURS", clip.expiryAt != null && clip.expiryAt!! - System.currentTimeMillis() > 3600_000L, C.Gold) { store.setExpiry(clip.id, 24) }
+                    PChip("7 DAYS", false, C.Gold) { store.setExpiry(clip.id, 168) }
+                }
+                if (clip.expiryAt != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Deletes itself in ${ClipUtil.timeLeft(clip.expiryAt!!)}", color = C.Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // text tools
+            if (clip.imagePath == null) {
+                KCard(accent = C.Mint) {
+                    SectionTitle("TEXT TOOLS", right = "WORDS: ${ClipUtil.wordCount(clip.text)}", color = C.Mint)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        PChip("UPPER", false, C.Mint) { store.wordOps(clip.id, "UPPER") }
+                        PChip("lower", false, C.Mint) { store.wordOps(clip.id, "lower") }
+                        PChip("TRIM", false, C.Mint) { store.wordOps(clip.id, "TRIM") }
+                        PChip("NO LINE BREAKS", false, C.Mint) { store.wordOps(clip.id, "NO LINE BREAKS") }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
+            // delete
+            if (!confirmDel) {
+                PGhostButton("DELETE", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { confirmDel = true }
+            } else {
+                KCard(accent = C.Danger) {
+                    Text("DELETE THIS CLIP?", color = C.Danger, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        PButton("YES, DELETE", modifier = Modifier.weight(1f), bg = C.Danger, fg = C.Text) {
+                            store.deleteClip(clip.id)
+                            onBack()
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("CANCEL", modifier = Modifier.weight(1f)) { confirmDel = false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun shareClip(ctx: android.content.Context, store: ClipStore, clip: Clip) {
+    try {
+        if (clip.imagePath != null) {
+            val f = File(store.imageDir, clip.imagePath!!)
+            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(Intent.createChooser(i, "Share image").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, clip.text)
+            }
+            ctx.startActivity(Intent.createChooser(i, "Share clip").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    } catch (_: Throwable) {
+        store.lastMsg = "Couldn't share"
+    }
+}
