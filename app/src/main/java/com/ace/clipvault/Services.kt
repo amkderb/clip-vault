@@ -297,7 +297,6 @@ class ClipTileService : TileService() {
             if (t != null) {
                 t.label = "Save clipboard"
                 t.state = Tile.STATE_INACTIVE
-                updateTile()
             }
         } catch (_: Throwable) {
         }
