@@ -6,7 +6,9 @@ on:
 permissions:
   contents: write
   actions: write
-  workflows: write
+concurrency:
+  group: apply
+  cancel-in-progress: false
 jobs:
   apply:
     runs-on: ubuntu-latest
@@ -16,9 +18,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download latest --pattern clipvault-upload.tar.gz --clobber
-          tar xzf clipvault-upload.tar.gz -C .
-          rm -f clipvault-upload.tar.gz
+          gh release download latest --pattern clipvault-src.tar.gz --clobber
+          tar xzf clipvault-src.tar.gz -C .
+          rm -f clipvault-src.tar.gz
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
@@ -27,8 +29,3 @@ jobs:
           git add -A
           git commit -m "Clip Vault 1.0: full app source" || true
           git push origin HEAD:main
-      - name: Trigger the build
-        if: ${{ false }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run build.yml --ref main
