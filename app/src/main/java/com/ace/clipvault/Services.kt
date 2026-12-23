@@ -1,5 +1,6 @@
 package com.ace.clipvault
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,8 +30,43 @@ const val ACTION_REFRESH = "com.ace.clipvault.ACTION_REFRESH"
 const val ACTION_COPY_PINNED = "com.ace.clipvault.ACTION_COPY_PINNED"
 const val ACTION_CAPTURE_NOW = "com.ace.clipvault.ACTION_CAPTURE_NOW"
 const val ACTION_LOCK = "com.ace.clipvault.ACTION_LOCK"
+const val ACTION_COPY_CLIP = "com.ace.clipvault.ACTION_COPY_CLIP"
+const val ACTION_REMINDER = "com.ace.clipvault.ACTION_REMINDER"
 const val CH_WATCH = "cv_watch"
+const val CH_REMIND = "cv_remind"
 const val NOTIF_ID = 11
+
+object Reminders {
+    fun schedule(ctx: Context, clipId: String, at: Long) {
+        val whenAt = maxOf(at, System.currentTimeMillis() + 1000L)
+        try {
+            val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+            val pi = pending(ctx, clipId)
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            }
+        } catch (_: Throwable) {
+            try {
+                ctx.getSystemService(AlarmManager::class.java)?.set(AlarmManager.RTC_WAKEUP, whenAt, pending(ctx, clipId))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun cancel(ctx: Context, clipId: String) {
+        try {
+            ctx.getSystemService(AlarmManager::class.java)?.cancel(pending(ctx, clipId))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun pending(ctx: Context, clipId: String): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_REMINDER).putExtra("clipId", clipId)
+        return PendingIntent.getBroadcast(ctx, clipId.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+}
 
 object WatcherCtl {
     fun start(ctx: Context) {
@@ -140,6 +176,10 @@ class ClipboardWatcherService : Service() {
             b.setContentText("[SYSTEM] ${store.clips.size} clips saved")
         }
         b.addAction(0, "SAVE NOW", actionPi(22, ACTION_CAPTURE_NOW))
+        val noteIntent = Intent(this, MainActivity::class.java)
+            .setAction("com.ace.clipvault.ACTION_QUICK_NOTE")
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        b.addAction(0, "NOTE", PendingIntent.getActivity(this, 23, noteIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         return b.build()
     }
 
@@ -340,7 +380,52 @@ class ClipActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_COPY_CLIP -> {
+                val id = intent.getStringExtra("clipId")
+                if (!id.isNullOrBlank()) store.copyClip(id)
+            }
             ACTION_LOCK -> store.lock()
+        }
+    }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val clipId = intent?.getStringExtra("clipId") ?: return
+        val store = ClipStore.get(context)
+        val clip = store.find(clipId)
+        store.reminderFired(clipId)
+        if (clip == null) return
+        try {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_REMIND) == null) {
+                val ch = NotificationChannel(CH_REMIND, "Clip reminders", NotificationManager.IMPORTANCE_HIGH)
+                ch.description = "Reminders you set on a clip"
+                nm.createNotificationChannel(ch)
+            }
+            val open = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open_clip", clipId)
+            val openPi = PendingIntent.getActivity(context, 60, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val text = if (clip.imagePath != null) "Image clip - tap to open" else clip.text.take(400)
+            val b = NotificationCompat.Builder(context, CH_REMIND)
+                .setSmallIcon(R.drawable.ic_stat_clip)
+                .setContentTitle("[SYSTEM] Clip reminder")
+                .setContentText(if (clip.imagePath != null) "Image clip" else clip.displayName())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+            if (clip.imagePath == null) {
+                val cpi = PendingIntent.getBroadcast(
+                    context, 61,
+                    Intent(context, ClipActionReceiver::class.java).setAction(ACTION_COPY_CLIP).putExtra("clipId", clipId),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                b.addAction(0, "COPY", cpi)
+            }
+            nm.notify(500 + (Math.abs(clipId.hashCode()) % 400), b.build())
+        } catch (_: Throwable) {
         }
     }
 }
@@ -359,6 +444,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             val store = ClipStore.get(context)
             if (store.hasVault && store.watchOn) WatcherCtl.start(context)
+            store.rescheduleReminders()
         }
     }
 }

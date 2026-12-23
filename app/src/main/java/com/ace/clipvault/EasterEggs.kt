@@ -69,7 +69,6 @@ object Eggs {
         Egg("lp_lock_title", "Hold the Lock", "Long-press the CLIP VAULT name on the lock screen"),
         Egg("lp_backup_title", "Hold the Backup", "Long-press the ENCRYPTED BACKUP header"),
         Egg("lp_counter", "Hold the Egg Counter", "Long-press the EGGS FOUND line"),
-        Egg("lp_hint", "Hold the Daily Hint", "Long-press today's hint card"),
         Egg("first_clip", "First Catch", "Save your very first clip"),
         Egg("first_note", "Note Taker", "Write a quick note"),
         Egg("first_image", "Picture Perfect", "Save an image clip"),
@@ -132,13 +131,21 @@ object Eggs {
         Egg("empty_tap_5", "Empty Taps", "Tap the empty vault message five times"),
         Egg("splash_tap_5", "Splash Tapper", "Tap the splash screen five times"),
         Egg("egg_log_open", "Log Reader", "Open the eggs log"),
-        Egg("hint_tap", "Hint Reader", "Tap today's hint card"),
         Egg("egg_3_found", "Three Eggs", "Find three eggs"),
         Egg("egg_10_found", "Ten Eggs", "Find ten eggs"),
         Egg("egg_28_found", "Twenty-Eight Eggs", "Find 28 eggs"),
         Egg("egg_50_found", "Fifty Eggs", "Find fifty eggs"),
         Egg("egg_100_found", "Hundred Eggs", "Find one hundred eggs"),
-        Egg("egg_all_found", "Egg Monarch", "Find every single egg")
+        Egg("egg_all_found", "Egg Monarch", "Find every single egg"),
+        Egg("sel_3", "Triple Selection", "Select three clips at once in select mode"),
+        Egg("merge_1", "Clip Combiner", "Merge two or more clips into one"),
+        Egg("export_csv", "Spreadsheet Keeper", "Export your clips as a CSV file"),
+        Egg("remind_1", "Future Self", "Set a reminder on a clip"),
+        Egg("theme_switch", "Theme Shifter", "Change the vault theme"),
+        Egg("zoom_img", "Zoom Lens", "Pinch-zoom into an image clip"),
+        Egg("hidden_chip", "Secret Door", "Unlock hidden clips from the HIDDEN filter chip"),
+        Egg("hint_tap", "Hint Reader", "Tap today's hint card"),
+        Egg("lp_hint", "Hold the Daily Hint", "Long-press today's hint card")
     )
 
     val funLines = listOf(

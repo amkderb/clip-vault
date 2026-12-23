@@ -107,6 +107,18 @@ object ClipUtil {
     private val URL_RE = Regex("^(https?://|www\\.)\\S+$", RegexOption.IGNORE_CASE)
     private val PHONE_RE = Regex("^\\+?[\\d\\s()\\-]{7,18}$")
     private val ADDRESS_RE = Regex("(?i).*\\b(street|st\\.|road|rd\\.|ave|avenue|building|floor|apt|giza|cairo|alexandria|lane|blvd)\\b.*")
+    private val EMAIL_RE = Regex("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}")
+
+    fun firstEmail(text: String): String? = EMAIL_RE.find(text)?.value
+
+    fun isPhoneLike(text: String): Boolean {
+        val t = text.trim()
+        return t.length in 7..18 && PHONE_RE.matches(t) && t.any { it.isDigit() }
+    }
+
+    fun phoneDigits(text: String): String = text.filter { it.isDigit() || it == '+' }.take(16)
+
+    fun csv(s: String): String = "\"" + s.replace("\"", "\"\"") + "\""
 
     fun looksSensitive(text: String): Boolean {
         val t = text.trim()

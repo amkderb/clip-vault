@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -61,6 +64,8 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
     var confirmDel by remember(clipId) { mutableStateOf(false) }
     var qrBitmap by remember(clipId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var qrResult by remember(clipId) { mutableStateOf("") }
+    var zoom by remember(clipId) { mutableStateOf(1f) }
+    var pan by remember(clipId) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val catColor = CatColors.colorOf(clip.category, store.customCats)
     val rev = store.rev
     val rank = CatColors.rankOf(clip.category, store.customCats)
@@ -85,13 +90,42 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 if (clip.imagePath != null) {
                     val bmp = remember(clip.imagePath) { runCatching { BitmapFactory.decodeFile(File(store.imageDir, clip.imagePath!!).absolutePath) }.getOrNull() }
                     if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Clip image",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
-                                .clip(RoundedCornerShape(3.dp)).border(1.dp, C.Border, RoundedCornerShape(3.dp))
-                        )
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .pointerInput(clip.imagePath) {
+                                    detectTransformGestures { _, panDelta, zoomDelta, _ ->
+                                        val next = (zoom * zoomDelta).coerceIn(1f, 5f)
+                                        zoom = next
+                                        if (next > 1.05f) {
+                                            pan = androidx.compose.ui.geometry.Offset(
+                                                (pan.x + panDelta.x).coerceIn(-1000f, 1000f),
+                                                (pan.y + panDelta.y).coerceIn(-1000f, 1000f)
+                                            )
+                                            if (next > 1.2f) store.awardEgg("zoom_img")
+                                        } else {
+                                            pan = androidx.compose.ui.geometry.Offset.Zero
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Clip image",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(bmp.width.toFloat() / bmp.height.toFloat())
+                                    .clip(RoundedCornerShape(3.dp)).border(1.dp, C.Border, RoundedCornerShape(3.dp))
+                                    .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val zs = "%.1f".format(java.util.Locale.US, zoom)
+                            Text(if (zoom > 1.05f) "Zoomed ${zs}× - drag to pan" else "Pinch to zoom the image", color = C.Dim, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            if (zoom > 1.05f) {
+                                SmallBtn("FIT", C.Mint) { zoom = 1f; pan = androidx.compose.ui.geometry.Offset.Zero }
+                            }
+                        }
                         Spacer(Modifier.height(8.dp))
                     }
                 }
@@ -150,13 +184,53 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                         }
                     }
                 }
-                if (clip.type == ClipType.NUMBER || clip.type == ClipType.ADDRESS) {
+                if (clip.type == ClipType.NUMBER || clip.type == ClipType.ADDRESS || ClipUtil.isPhoneLike(clip.text)) {
                     Spacer(Modifier.height(8.dp))
                     PGhostButton("DIAL NUMBER", modifier = Modifier.fillMaxWidth()) {
                         try {
                             ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + clip.text.filter { it.isDigit() || it == '+' })).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {
                             store.lastMsg = "Couldn't open the dialer"
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        PGhostButton("WHATSAPP", modifier = Modifier.weight(1f), fg = C.Lime) {
+                            try {
+                                val d = ClipUtil.phoneDigits(clip.text).trimStart('+')
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$d")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Throwable) {
+                                store.lastMsg = "No app to open WhatsApp"
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("SMS", modifier = Modifier.weight(1f), fg = C.Mint) {
+                            try {
+                                ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + ClipUtil.phoneDigits(clip.text))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Throwable) {
+                                store.lastMsg = "No SMS app"
+                            }
+                        }
+                    }
+                }
+                if (clip.type == ClipType.ADDRESS) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("OPEN IN MAPS", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(clip.text))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {
+                            store.lastMsg = "No maps app"
+                        }
+                    }
+                }
+                val emailAddr = ClipUtil.firstEmail(clip.text)
+                if (emailAddr != null) {
+                    Spacer(Modifier.height(8.dp))
+                    PGhostButton("EMAIL $emailAddr", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$emailAddr")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {
+                            store.lastMsg = "No email app"
                         }
                     }
                 }
@@ -305,6 +379,34 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+
+            // reminder
+            KCard(accent = C.Violet) {
+                SectionTitle("REMIND ME", color = C.Violet)
+                val rem = store.reminderFor(clip.id)
+                if (rem != null) {
+                    Text("Reminder set for " + ClipUtil.fullDate(rem.at), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    PGhostButton("CANCEL REMINDER", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.cancelReminder(clip.id) }
+                } else {
+                    Text("Get a notification about this clip later", color = C.Muted, fontSize = 11.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("IN 1 HOUR", false, C.Violet) { store.setReminder(clip.id, System.currentTimeMillis() + 3600_000L) }
+                    PChip("IN 3 HOURS", false, C.Violet) { store.setReminder(clip.id, System.currentTimeMillis() + 3 * 3600_000L) }
+                    PChip("TOMORROW 9:00", false, C.Violet) {
+                        val cal = java.util.Calendar.getInstance()
+                        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+                        cal.set(java.util.Calendar.MINUTE, 0)
+                        cal.set(java.util.Calendar.SECOND, 0)
+                        cal.set(java.util.Calendar.MILLISECOND, 0)
+                        store.setReminder(clip.id, cal.timeInMillis)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
 
             // delete
             if (!confirmDel) {

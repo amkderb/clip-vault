@@ -32,6 +32,18 @@ object WidgetUpdater {
                 val pi = PendingIntent.getActivity(ctx, 40, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 rv.setOnClickPendingIntent(R.id.widget_line1, pi)
                 rv.setOnClickPendingIntent(R.id.widget_title, pi)
+                val pinned = store.clips.firstOrNull { it.pinned && !it.hidden && it.imagePath == null }
+                if (pinned != null && store.notifyPinned) {
+                    rv.setViewVisibility(R.id.widget_copy, android.view.View.VISIBLE)
+                    val cp = PendingIntent.getBroadcast(
+                        ctx, 41,
+                        Intent(ctx, ClipActionReceiver::class.java).setAction(ACTION_COPY_PINNED),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    rv.setOnClickPendingIntent(R.id.widget_copy, cp)
+                } else {
+                    rv.setViewVisibility(R.id.widget_copy, android.view.View.GONE)
+                }
                 mgr.updateAppWidget(id, rv)
             }
         } catch (_: Throwable) {

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -60,6 +62,9 @@ sealed interface Route {
 class MainActivity : ComponentActivity() {
     private var resumeTick by mutableStateOf(0)
     private lateinit var store: ClipStore
+    private var resumed = false
+    private val lockHandler = Handler(Looper.getMainLooper())
+    private val lockRunnable = Runnable { if (!resumed && store.hasVault) store.lock() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,10 +119,17 @@ class MainActivity : ComponentActivity() {
             store.pendingCaptureNow = true
             intent.removeExtra("capture_now")
         }
+        val openClip = intent.getStringExtra("open_clip")
+        if (!openClip.isNullOrBlank()) {
+            store.pendingOpenClipId = openClip
+            intent.removeExtra("open_clip")
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        lockHandler.removeCallbacks(lockRunnable)
         resumeTick += 1
         store.checkDateEggs()
         if (store.hasVault && store.watchOn) WatcherCtl.start(this)
@@ -128,7 +140,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (store.hasVault && store.lockOnLeave) store.lock()
+        resumed = false
+        if (store.hasVault && store.lockOnLeave) {
+            val delay = store.lockDelaySec
+            if (delay <= 0) {
+                store.lock()
+            } else {
+                lockHandler.removeCallbacks(lockRunnable)
+                lockHandler.postDelayed(lockRunnable, delay * 1000L)
+            }
+        }
     }
 }
 
@@ -138,7 +159,8 @@ fun Root(store: ClipStore, resumeTick: Int) {
     var splash by remember { mutableStateOf(true) }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         when {
-            !store.hasVault -> SetupFlow(store) {
+            !store.hasVault || store.setupPaused -> SetupFlow(store) {
+                store.setupPaused = false
                 WatcherCtl.sync(ctx)
                 store.lastMsg = "[SYSTEM] Vault created"
             }
@@ -196,8 +218,13 @@ fun Shell(store: ClipStore, resumeTick: Int) {
     }
 
     // Pending share / shortcut work, handled once unlocked
-    LaunchedEffect(resumeTick, store.unlocked, store.pendingText, store.pendingImageUri, store.pendingQuickNote, store.pendingCaptureNow) {
+    LaunchedEffect(resumeTick, store.unlocked, store.pendingText, store.pendingImageUri, store.pendingQuickNote, store.pendingCaptureNow, store.pendingOpenClipId) {
         if (!store.unlocked) return@LaunchedEffect
+        val openId = store.pendingOpenClipId
+        if (openId != null) {
+            store.pendingOpenClipId = null
+            if (store.find(openId) != null) stack = stack + Route.Detail(openId)
+        }
         val txt = store.pendingText
         if (txt != null) {
             store.pendingText = null

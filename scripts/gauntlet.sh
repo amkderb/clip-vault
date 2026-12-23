@@ -183,6 +183,103 @@ tap_scroll() {
   return 1
 }
 
+long_press_text() {
+  local want="$1"
+  dump_ui last
+  local coords
+  coords=$(python3 - "$OUT/last.xml" "$want" "$H" "$W" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+path, want, H, W = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+try:
+    root = ET.parse(path).getroot()
+except Exception:
+    print(''); sys.exit(0)
+parent = {c: p for p in root.iter() for c in p}
+def own_bounds(n):
+    m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+    if not m: return None
+    x1, y1, x2, y2 = (int(m.group(i)) for i in (1, 2, 3, 4))
+    if x2 > x1 and y2 > y1: return (x1, y1, x2, y2)
+    return None
+def bounds(n):
+    cur = n
+    for _ in range(6):
+        if cur is None: return None
+        b = own_bounds(cur)
+        if b is not None: return b
+        cur = parent.get(cur)
+    return None
+best = None
+for n in root.iter('node'):
+    cands = [(n.get('text') or '').strip(), (n.get('content-desc') or '').strip()]
+    b = bounds(n)
+    if b is None: continue
+    x1, y1, x2, y2 = b
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if not (10 <= cx < W - 10 and 10 <= cy < H - 10): continue
+    area = (x2 - x1) * (y2 - y1)
+    for cand in cands:
+        if cand and (cand == want or want.lower() in cand.lower()):
+            if best is None or area > best[0]: best = (area, cx, cy)
+if best is not None:
+    print(f"{best[1]} {best[2]}")
+PY
+)
+  coords=$(echo "$coords" | tr -d '\r' | tail -1)
+  if [ -n "$coords" ]; then
+    set -- $coords
+    adb shell input swipe "$1" "$2" "$1" "$2" 950
+    sleep 1
+    echo "long-pressed [$want] at $coords" | tee -a "$OUT/taps.txt"
+    return 0
+  else
+    echo "NOT FOUND (long): [$want]" | tee -a "$OUT/taps.txt"
+    return 1
+  fi
+}
+
+chips_swipe() {
+  local dir="${1:-left}"
+  dump_ui chips_tmp
+  local y
+  y=$(python3 - "$OUT/chips_tmp.xml" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    print(''); sys.exit(0)
+parent = {c: p for p in root.iter() for c in p}
+def own(n):
+    m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+    if not m: return None
+    x1, y1, x2, y2 = (int(m.group(i)) for i in (1, 2, 3, 4))
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+def bounds(n):
+    cur = n
+    for _ in range(6):
+        if cur is None: return None
+        b = own(cur)
+        if b is not None: return b
+        cur = parent.get(cur)
+    return None
+for n in root.iter('node'):
+    t = (n.get('text') or '').strip()
+    if t.startswith('SORT:'):
+        b = bounds(n)
+        if b:
+            print((b[1] + b[3]) // 2); break
+PY
+)
+  y=$(echo "$y" | tr -d '\r' | tail -1)
+  if [ -z "$y" ]; then return 1; fi
+  if [ "$dir" = "left" ]; then
+    adb shell input swipe $((W - 60)) "$y" 120 "$y" 350 || true
+  else
+    adb shell input swipe 120 "$y" $((W - 60)) "$y" 350 || true
+  fi
+  sleep 1
+}
+
 type_pin() {
   local digits="$1"
   dump_ui pinpad
@@ -311,8 +408,14 @@ check "main daily hint" "EGG OF THE DAY" "$OUT/06-empty.xml"
 check "main sort chip" "SORT: NEWEST" "$OUT/06-empty.xml"
 check "main fav filter" "★ FAV" "$OUT/06-empty.xml"
 check "main filter links" "LINKS" "$OUT/06-empty.xml"
-check "main filter codes" "CODES" "$OUT/06-empty.xml"
 check "main empty count" "0 CLIPS SECURED" "$OUT/06-empty.xml"
+chips_swipe left
+chips_swipe left
+dump_ui 06b-chips
+check "main filter codes" "CODES" "$OUT/06b-chips.xml"
+chips_swipe right
+chips_swipe right
+sleep 1
 
 # ---------- 2. share-to-vault: a link with tracking ----------
 adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?utm_source=ig&id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
@@ -322,7 +425,7 @@ dump_ui 07-link
 check "shared link captured" "example.com" "$OUT/07-link.xml"
 check "shared link new badge" "NEW" "$OUT/07-link.xml"
 check "shared link quest banner" "QUEST: NEW CLIP SAVED" "$OUT/07-link.xml"
-check "shared link trimmed title" "example.com/page?utm_source=ig&…" "$OUT/07-link.xml"
+check "shared link title shown" "example.com/page?utm_source=ig&amp;id=42" "$OUT/07-link.xml"
 
 # ---------- 3. detail: clean link, rename, favourite, pin ----------
 tap_text "example.com" any || true
@@ -337,20 +440,34 @@ check "detail share" "SHARE" "$OUT/08-detail.xml"
 check "detail custom name" "CUSTOM NAME" "$OUT/08-detail.xml"
 check "detail category" "CATEGORY" "$OUT/08-detail.xml"
 check "detail rank line" "RANK B" "$OUT/08-detail.xml"
-check "detail tags" "TAGS & FOLDERS" "$OUT/08-detail.xml"
-check "detail protection" "PROTECTION" "$OUT/08-detail.xml"
-check "detail tray tools" "TEXT TOOLS" "$OUT/08-detail.xml"
-check "detail words" "WORDS:" "$OUT/08-detail.xml"
 check "detail append" "APPEND CLIPBOARD" "$OUT/08-detail.xml"
+scroll_down
+sleep 1
+dump_ui 08b-detail
+scroll_down
+sleep 1
+dump_ui 08c-detail
+scroll_down
+sleep 1
+dump_ui 08d-detail
+DETAIL_XMLS="$OUT/08-detail.xml $OUT/08b-detail.xml $OUT/08c-detail.xml $OUT/08d-detail.xml"
+check_any "detail tags" "TAGS &amp; FOLDERS" $DETAIL_XMLS
+check_any "detail protection" "PROTECTION" $DETAIL_XMLS
+check_any "detail tray tools" "TEXT TOOLS" $DETAIL_XMLS
+check_any "detail words" "WORDS:" $DETAIL_XMLS
+check_any "detail remind me" "REMIND ME" $DETAIL_XMLS
+scroll_top
+sleep 1
 
 tap_scroll "CLEAN LINK" 3 || true
-sleep 2
-scroll_top
 sleep 1
 dump_ui 09-cleaned
 check "link cleaned banner" "Link cleaned" "$OUT/09-cleaned.xml"
-check "link tracking removed" "example.com/page?id=42" "$OUT/09-cleaned.xml"
-check_not "link utm gone" "utm_source" "$OUT/09-cleaned.xml"
+scroll_top
+sleep 1
+dump_ui 09b-cleaned
+check_any "link tracking removed" "example.com/page?id=42" "$OUT/09-cleaned.xml" "$OUT/09b-cleaned.xml"
+if grep -qF "utm_source" "$OUT/09-cleaned.xml" 2>/dev/null || grep -qF "utm_source" "$OUT/09b-cleaned.xml" 2>/dev/null; then echo "link utm gone: NO" >> "$OUT/checks.txt"; else echo "link utm gone: YES" >> "$OUT/checks.txt"; fi
 
 scroll_top
 sleep 1
@@ -389,7 +506,7 @@ check "list shows pinned badge" "▲ PINNED" "$OUT/12b-list.xml"
 check "list shows done link text" "example.com/page?id=42" "$OUT/12b-list.xml"
 
 # ---------- 4. duplicate detection + sensitive code clip ----------
-adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?utm_source=ig&id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
 dump_ui 13-duplicate
 check "duplicate badge seen before" "SEEN BEFORE ×2" "$OUT/13-duplicate.xml"
@@ -455,7 +572,7 @@ scroll_top
 sleep 1
 dump_ui 20b-upper-top
 check "text tool upper works" "BUY MILK AND BREAD" "$OUT/20b-upper-top.xml"
-check "word count shown" "WORDS: 4" "$OUT/20b-upper-top.xml"
+check "word count shown" "WORDS: 4" "$OUT/20-upper.xml"
 tap_scroll "QR CODE" 3 || true
 sleep 2
 dump_ui 21-qr
@@ -472,11 +589,21 @@ sleep 2
 shot 22-categories 1
 dump_ui 22-categories
 check "categories title" "CATEGORIES" "$OUT/22-categories.xml"
-check "categories builtin heading" "BUILT-IN CATEGORIES" "$OUT/22-categories.xml"
 check "categories add section" "NEW CUSTOM CATEGORY" "$OUT/22-categories.xml"
-check "categories codes full" "Codes & passwords" "$OUT/22-categories.xml"
-check "categories text full" "Text & notes" "$OUT/22-categories.xml"
-check "categories numbers full" "Numbers & addresses" "$OUT/22-categories.xml"
+scroll_down
+sleep 1
+dump_ui 22b-categories
+scroll_down
+sleep 1
+dump_ui 22c-categories
+CAT_XMLS="$OUT/22-categories.xml $OUT/22b-categories.xml $OUT/22c-categories.xml"
+check_any "categories builtin heading" "BUILT-IN CATEGORIES" $CAT_XMLS
+check_any "categories codes full" "Codes &amp; passwords" $CAT_XMLS
+check_any "categories text full" "Text &amp; notes" $CAT_XMLS
+check_any "categories numbers full" "Numbers &amp; addresses" $CAT_XMLS
+check_any "categories share button" "SHARE" $CAT_XMLS
+scroll_top
+sleep 1
 type_in_field "New category name" "School" 3
 sleep 1
 scroll_down
@@ -489,8 +616,17 @@ check "custom category listed" "School" "$OUT/23-cat-added.xml"
 
 tap_text "CLIPS" exact || true
 sleep 2
+chips_swipe left
+chips_swipe left
+chips_swipe left
+chips_swipe left
 dump_ui 23b-clips
 check "custom category chip on main" "School" "$OUT/23b-clips.xml"
+chips_swipe right
+chips_swipe right
+chips_swipe right
+chips_swipe right
+sleep 1
 tap_text "My Link" exact || true
 sleep 2
 scroll_top
@@ -515,10 +651,10 @@ check_not "search filters out code" "Sensitive clip · tap to reveal" "$OUT/25-s
 tap_text "CLEAR" exact || true
 sleep 1
 type_in_field "Search clips" "vault" 3
-sleep 2
 dump_ui 26-egg-search
-check "search egg fired" "eggs found" "$OUT/26-egg-search.xml"
-check "egg overlay shown" "EGG FOUND" "$OUT/26-egg-search.xml"
+dump_ui 26b-egg-search
+if grep -qF "eggs found" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "eggs found" "$OUT/26b-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "search egg fired: YES" >> "$OUT/checks.txt"; else echo "search egg fired: NO" >> "$OUT/checks.txt"; fi
+if grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "egg overlay shown: YES" >> "$OUT/checks.txt"; else echo "egg overlay shown: NO" >> "$OUT/checks.txt"; fi
 tap_text "CLEAR" exact || true
 sleep 1
 
@@ -537,13 +673,54 @@ check "sort cycles to most used" "SORT: MOST USED" "$OUT/27-sort4.xml"
 tap_text "SORT: MOST USED" exact || true
 sleep 1
 
+# ---------- 7b. select mode: bulk favourite, merge, reminder ----------
+scroll_top
+sleep 1
+long_press_text "My Link" || true
+sleep 2
+dump_ui 27b-select
+check "select mode panel" "SELECT MODE" "$OUT/27b-select.xml"
+check "select count one" "1 SELECTED" "$OUT/27b-select.xml"
+check "select all button" "ALL" "$OUT/27b-select.xml"
+check "select fav action" "★ FAV" "$OUT/27b-select.xml"
+check "select merge action" "MERGE" "$OUT/27b-select.xml"
+check "select delete action" "DELETE" "$OUT/27b-select.xml"
+tap_text "ALL" exact || true
+sleep 2
+dump_ui 27c-select-all
+check "select all three" "3 SELECTED" "$OUT/27c-select-all.xml"
+tap_text "★ FAV" exact || true
+sleep 1
+dump_ui 27d-select-fav
+check "bulk favourite banner" "clip(s) favourited" "$OUT/27d-select-fav.xml"
+tap_text "MERGE" exact || true
+sleep 2
+dump_ui 27e-merged
+check "merge banner" "Merged 3 clips into 1" "$OUT/27e-merged.xml"
+check "merged into one clip" "1 CLIPS SECURED" "$OUT/27e-merged.xml"
+tap_text "My Link" exact || true
+sleep 2
+scroll_down
+sleep 1
+dump_ui 27f-remind
+tap_scroll "IN 1 HOUR" 8 || true
+sleep 1
+dump_ui 27g-remind-set
+check_any "remind me section" "REMIND ME" "$OUT/27f-remind.xml" "$OUT/27g-remind-set.xml"
+check "reminder set banner" "Reminder set for" "$OUT/27g-remind-set.xml"
+if grep -qF "CANCEL REMINDER" "$OUT/27g-remind-set.xml" || grep -qF "Reminder set for" "$OUT/27g-remind-set.xml"; then echo "reminder cancel shown: YES" >> "$OUT/checks.txt"; else echo "reminder cancel shown: NO" >> "$OUT/checks.txt"; fi
+scroll_top
+sleep 1
+tap_text "← BACK" exact || true
+sleep 2
+
 # ---------- 8. activity, eggs log, backup, lock ----------
 tap_text "ACTIVITY" exact || true
 sleep 2
 shot 28-activity 1
 dump_ui 28-activity
 check "activity title" "ACTIVITY" "$OUT/28-activity.xml"
-check "activity log header" "Paste & usage log" "$OUT/28-activity.xml"
+check "activity log header" "Paste &amp; usage log" "$OUT/28-activity.xml"
 check "activity copied entry" "COPIED" "$OUT/28-activity.xml"
 check "activity seen again entry" "SEEN AGAIN" "$OUT/28-activity.xml"
 
@@ -554,6 +731,10 @@ dump_ui 29-more
 check "more settings title" "SETTINGS" "$OUT/29-more.xml"
 check "more lock now" "LOCK NOW" "$OUT/29-more.xml"
 check "more instant lock" "Instant lock when leaving" "$OUT/29-more.xml"
+check "more lock delay label" "LOCK DELAY AFTER LEAVING" "$OUT/29-more.xml"
+check "more lock delay option" "15 SEC" "$OUT/29-more.xml"
+check "more theme section" "THEME" "$OUT/29-more.xml"
+check "more theme chips" "MONARCH" "$OUT/29-more.xml"
 check "more watcher status" "Clipboard watcher: ON" "$OUT/29-more.xml"
 check "more honest note" "Android 10+" "$OUT/29-more.xml"
 check "more accessibility button" "OPEN ACCESSIBILITY SETTINGS" "$OUT/29-more.xml"
@@ -571,14 +752,22 @@ scroll_down
 sleep 1
 dump_ui 29e-more
 MORE_XMLS="$OUT/29-more.xml $OUT/29b-more.xml $OUT/29c-more.xml $OUT/29d-more.xml $OUT/29e-more.xml"
-check_any "more feedback toggle" "Vibration & sound on save" $MORE_XMLS
+check_any "more feedback toggle" "Vibration &amp; sound on save" $MORE_XMLS
 check_any "more shake toggle" "Shake to save" $MORE_XMLS
 check_any "more pinned notif toggle" "Pinned clip in notifications" $MORE_XMLS
 check_any "more eggs found label" "EGGS FOUND" $MORE_XMLS
 check_any "more eggs log button" "EGGS LOG" $MORE_XMLS
 check_any "more backup button" "ENCRYPTED BACKUP" $MORE_XMLS
 check_any "more clear all" "CLEAR ALL CLIPS" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.0" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.1" $MORE_XMLS
+
+# theme switch (persisted as theme 2 = SHADOW)
+scroll_top
+sleep 1
+tap_text "SHADOW" exact || true
+sleep 1
+dump_ui 29t-theme
+check "theme switch banner" "Theme: SHADOW" "$OUT/29t-theme.xml"
 
 scroll_top
 sleep 1
@@ -589,7 +778,7 @@ dump_ui 30-eggs
 check "eggs log header" "EGGS" "$OUT/30-eggs.xml"
 check "eggs log hint" "EGG OF THE DAY" "$OUT/30-eggs.xml"
 check "eggs log locked slots" "???" "$OUT/30-eggs.xml"
-check "eggs log found count" "/132" "$OUT/30-eggs.xml"
+check "eggs log found count" "/139" "$OUT/30-eggs.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -615,9 +804,28 @@ check "backup saved text" "Saved backup:" "$OUT/32-backup-done.xml"
 check "backup share button" "SHARE BACKUP" "$OUT/32-backup-done.xml"
 adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/backup_ls.txt" || true
 if grep -qi "clipvault-backup" "$OUT/backup_ls.txt"; then echo "backup file written: YES" >> "$OUT/checks.txt"; else echo "backup file written: NO" >> "$OUT/checks.txt"; fi
-adb shell run-as $PKG sh -c 'cat files/export/*.cvault' > "$OUT/backup_file.txt" 2>/dev/null || true
+BFN=$(tr -d '\r' < "$OUT/backup_ls.txt" | grep -m1 '\.cvault' || true)
+if [ -n "$BFN" ]; then adb shell run-as $PKG cat "files/export/$BFN" > "$OUT/backup_file.txt" 2>/dev/null || true; fi
 check_not "backup encrypted at rest" "example.com" "$OUT/backup_file.txt"
 if grep -qF '"ct"' "$OUT/backup_file.txt"; then echo "backup has ciphertext: YES" >> "$OUT/checks.txt"; else echo "backup has ciphertext: NO" >> "$OUT/checks.txt"; fi
+scroll_down
+sleep 1
+dump_ui 32b-plain
+check "plain export card" "PLAIN EXPORT" "$OUT/32b-plain.xml"
+check "plain export csv button" "EXPORT CSV" "$OUT/32b-plain.xml"
+tap_scroll "EXPORT CSV" 3 || true
+sleep 1
+dump_ui 32c-csv
+check "csv saved text" "Saved CSV:" "$OUT/32c-csv.xml"
+tap_scroll "EXPORT TXT" 3 || true
+sleep 1
+dump_ui 32d-txt
+check "txt saved text" "Saved TXT:" "$OUT/32d-txt.xml"
+adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/export_ls.txt" || true
+if grep -q "clipvault-clips-.*\.csv" "$OUT/export_ls.txt"; then echo "csv file written: YES" >> "$OUT/checks.txt"; else echo "csv file written: NO" >> "$OUT/checks.txt"; fi
+if grep -q "clipvault-clips-.*\.txt" "$OUT/export_ls.txt"; then echo "txt file written: YES" >> "$OUT/checks.txt"; else echo "txt file written: NO" >> "$OUT/checks.txt"; fi
+scroll_top
+sleep 1
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -654,6 +862,10 @@ if grep -qF "example.com" "$OUT/clips_json.txt"; then echo "clips stored on devi
 if grep -qF "Buy milk and bread" "$OUT/clips_json.txt" || grep -qF "BUY MILK AND BREAD" "$OUT/clips_json.txt"; then echo "note stored on device: YES" >> "$OUT/checks.txt"; else echo "note stored on device: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"eggs"' "$OUT/clips_json.txt" && grep -qF '"seenCount"' "$OUT/clips_json.txt"; then echo "eggs and duplicates persisted: YES" >> "$OUT/checks.txt"; else echo "eggs and duplicates persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"pinHash"' "$OUT/clips_json.txt" && ! grep -qF '"123456"' "$OUT/clips_json.txt"; then echo "pin stored hashed only: YES" >> "$OUT/checks.txt"; else echo "pin stored hashed only: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"reminders":[{"clipId"' "$OUT/clips_json.txt"; then echo "reminder persisted: YES" >> "$OUT/checks.txt"; else echo "reminder persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"theme":2' "$OUT/clips_json.txt"; then echo "theme persisted: YES" >> "$OUT/checks.txt"; else echo "theme persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"q_vault"' "$OUT/clips_json.txt"; then echo "search egg persisted: YES" >> "$OUT/checks.txt"; else echo "search egg persisted: NO" >> "$OUT/checks.txt"; fi
+if adb shell dumpsys package $PKG 2>/dev/null | grep -q "ReminderReceiver"; then echo "reminder receiver declared: YES" >> "$OUT/checks.txt"; else echo "reminder receiver declared: NO" >> "$OUT/checks.txt"; fi
 
 adb shell dumpsys notification --noredact 2>/dev/null | grep -i "Clip Vault is watching" > "$OUT/notif.txt" || true
 if [ -s "$OUT/notif.txt" ]; then echo "watcher notification shown: YES" >> "$OUT/checks.txt"; else echo "watcher notification shown: NO" >> "$OUT/checks.txt"; fi

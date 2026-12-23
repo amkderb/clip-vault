@@ -54,6 +54,7 @@ import java.io.File
 @Composable
 fun CategoriesScreen(store: ClipStore) {
     val rev = store.rev
+    val ctx = LocalContext.current
     var newName by remember { mutableStateOf("") }
     var colorIdx by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
@@ -97,6 +98,12 @@ fun CategoriesScreen(store: ClipStore) {
                             Text("Auto-detected clips", color = C.Muted, fontSize = 10.sp)
                         }
                         Text("$count", color = col, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                        if (count > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            SmallBtn("SHARE", col) {
+                                shareCategoryClips(ctx, store, store.clips.filter { it.category == name && (!it.hidden || store.hiddenUnlocked) })
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -115,6 +122,10 @@ fun CategoriesScreen(store: ClipStore) {
                                 Text(cc.name, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text("$count clip(s)", color = C.Muted, fontSize = 10.sp)
                             }
+                            SmallBtn("SHARE", col) {
+                                shareCategoryClips(ctx, store, store.clips.filter { it.category == cc.name && (!it.hidden || store.hiddenUnlocked) })
+                            }
+                            Spacer(Modifier.width(4.dp))
                             SmallBtn("REMOVE", C.Danger) { store.removeCustomCat(cc.name) }
                         }
                     }
@@ -185,7 +196,18 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
             KCard {
                 PButton("LOCK NOW", modifier = Modifier.fillMaxWidth()) { store.lock() }
                 Spacer(Modifier.height(8.dp))
-                SwitchRow("Instant lock when leaving", "Locks as soon as the app leaves the screen or the phone sleeps", store.lockOnLeave) { store.changeLockOnLeave(it) }
+                SwitchRow("Instant lock when leaving", "Locks when the app leaves the screen or the phone sleeps (pick a delay below)", store.lockOnLeave) { store.changeLockOnLeave(it) }
+                if (store.lockOnLeave) {
+                    Text("LOCK DELAY AFTER LEAVING", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        PChip("INSTANT", store.lockDelaySec == 0, C.Mint) { store.setLockDelay(0) }
+                        PChip("15 SEC", store.lockDelaySec == 15, C.Mint) { store.setLockDelay(15) }
+                        PChip("30 SEC", store.lockDelaySec == 30, C.Mint) { store.setLockDelay(30) }
+                        PChip("1 MIN", store.lockDelaySec == 60, C.Mint) { store.setLockDelay(60) }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
                 if (bioAvail) {
                     SwitchRow("Fingerprint unlock", "Use the sensor instead of your PIN", store.biometricOn) { store.setBiometric(it) }
                 } else {
@@ -197,6 +219,21 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     PGhostButton("HIDDEN PIN", modifier = Modifier.weight(1f), fg = C.Violet) { onNav(Route.HiddenPin) }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("THEME")
+            KCard(accent = C.Mint) {
+                Text("Solo Leveling System palettes - the whole vault changes colour", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    for (i in C.ThemeNames.indices) {
+                        val tc = when (i) { 0 -> C.Cyan; 1 -> C.Gold; 2 -> C.Violet; else -> C.Danger }
+                        PChip(C.ThemeNames[i], store.themeIdx == i, tc) { store.setTheme(i) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Current: ${C.ThemeNames[store.themeIdx]}", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -286,7 +323,7 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("CLIP VAULT v1.0", color = C.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("CLIP VAULT v" + BuildConfig.VERSION_NAME, color = C.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text("System interface · on-phone only · no internet permission · no account · never Google Play", color = C.Dim, fontSize = 9.sp, textAlign = TextAlign.Center)
                     Text("// the vault has no exit, only more clips", color = C.Dim, fontSize = 9.sp)
                 }
@@ -307,6 +344,8 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
     var impPw by remember { mutableStateOf("") }
     var impErr by remember { mutableStateOf("") }
     var impMsg by remember { mutableStateOf("") }
+    var csvPath by remember { mutableStateOf("") }
+    var txtPath by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -375,6 +414,35 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                             store.lastMsg = "Couldn't share"
                         }
                     }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Cyan) {
+                SectionTitle("PLAIN EXPORT", color = C.Cyan)
+                Text("Unencrypted copies of every clip for spreadsheets or notes. Anyone who opens the file can read them.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PButton("EXPORT CSV", modifier = Modifier.weight(1f)) {
+                        val p = store.exportCsv()
+                        if (p == null) store.lastMsg = "Couldn't write the CSV" else { csvPath = p; store.lastMsg = "CSV exported" }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("EXPORT TXT", modifier = Modifier.weight(1f), fg = C.Cyan) {
+                        val p = store.exportTxt()
+                        if (p == null) store.lastMsg = "Couldn't write the TXT" else { txtPath = p; store.lastMsg = "TXT exported" }
+                    }
+                }
+                if (csvPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved CSV: " + File(csvPath).name, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    PGhostButton("SHARE CSV", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, csvPath, "text/csv", "Share CSV") }
+                }
+                if (txtPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved TXT: " + File(txtPath).name, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    PGhostButton("SHARE TXT", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, txtPath, "text/plain", "Share TXT") }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -661,5 +729,38 @@ fun SplashOverlay(onDone: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("ARISE.", color = C.Mint.copy(alpha = door.value * 0.5f), fontSize = 10.sp, letterSpacing = 4.sp)
         }
+    }
+}
+
+
+fun shareFile(ctx: android.content.Context, store: ClipStore, path: String, mime: String, title: String) {
+    try {
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Throwable) {
+        store.lastMsg = "Couldn't share"
+    }
+}
+
+fun shareCategoryClips(ctx: android.content.Context, store: ClipStore, list: List<Clip>) {
+    val texts = list.filter { it.imagePath == null && it.text.isNotBlank() }.map { it.text }
+    if (texts.isEmpty()) {
+        store.lastMsg = "Nothing to share"
+        return
+    }
+    try {
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, texts.joinToString("\n\n"))
+        }
+        ctx.startActivity(Intent.createChooser(i, "Share category").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        store.lastMsg = "Sharing ${texts.size} clip(s)"
+    } catch (_: Throwable) {
+        store.lastMsg = "Couldn't share"
     }
 }

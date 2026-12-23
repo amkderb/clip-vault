@@ -3,11 +3,22 @@
 Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vault for Android.
 
 - Auto-saves copied text, links, codes and images (foreground clipboard watcher + capture on open + optional accessibility helper + share-to-vault + Quick Settings tile + shake to save)
-- Auto categories with E→S ranks: Links, Codes & passwords, Images, Text & notes, Numbers & addresses, plus custom colour categories, tags and folders
+- Auto categories with E->S ranks: Links, Codes & passwords, Images, Text & notes, Numbers & addresses, plus custom colour categories, tags and folders
 - Favorites, pins, custom names, search, sort (newest / oldest / A-Z / most used), one-tap copy back, share, append, clean links, text tools, QR maker and QR scan, auto-delete timers, sensitive masking, hidden clips with a secret PIN, "Seen before" duplicates
-- PIN + fingerprint lock, instant lock when leaving, encrypted AES-256-GCM backup export/import
-- Home-screen widget, Quick Settings tile, static shortcuts, pinned clip in the notification shade
-- 132 hidden easter eggs with one daily hint and a log in settings
+- Select mode (long-press a clip): select all, bulk favourite / pin / hide / move / share / delete, and MERGE two or more text clips into one
+- Clip reminders (1 hour, 3 hours, tomorrow 9:00) with a notification and COPY action; tap the reminder to open the clip
+- Plain exports: CSV and TXT for spreadsheets and notes, plus the encrypted AES-256-GCM backup export/import
+- Four Solo Leveling palettes: SYSTEM (cyan), MONARCH (gold), SHADOW (violet), CRIMSON (red)
+- Lock delay after leaving (instant / 15s / 30s / 1 min), PIN + fingerprint lock, recovery code shown once at setup
+- Image clips: thumbnails in the list, big preview in the clip with pinch-zoom and drag
+- Smart actions: clean/open link, dial, WhatsApp, SMS, email, open address in maps, QR maker, QR scan in images, append clipboard
+- Home-screen widget (with COPY PINNED), Quick Settings tile, static shortcuts, pinned clip in the notification shade, quick note from the notification
+- 139 hidden easter eggs with one daily hint and a log in settings
 - No internet permission, no account, no Google Play, phone only
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
+
+## Version 1.1
+- Fix: the recovery code screen now stays on screen after the PIN is confirmed so the code can actually be saved
+- Fix: tapping or long-pressing the daily hint card now washes the hint eggs
+- Select mode, merge, bulk actions, CSV/TXT export, reminders, themes, lock delay, image zoom/thumbnails, hidden PIN prompt from the HIDDEN chip, category share, smart actions, quick note in the notification, widget copy-pinned button
