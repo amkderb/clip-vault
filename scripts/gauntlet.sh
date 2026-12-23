@@ -17,7 +17,8 @@ ADB_TIMEOUT=300 adb install -r "$APK" > "$OUT/install.txt" 2>&1 || { cat "$OUT/i
 adb shell pm clear "$PKG" > "$OUT/clear.txt" 2>&1 || true
 adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1 || true
 adb shell settings put secure location_mode 3 >/dev/null 2>&1 || true
-# Notifications granted up front for the emulator
+# Notifications granted up front for the emulator (Android 13+ shows a runtime prompt on first launch otherwise)
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb logcat -c || true
 sleep 3
 
@@ -263,6 +264,13 @@ check_not() {
 # ---------- 1. welcome + vault setup ----------
 launch
 sleep 5
+dump_ui 00-grant
+if grep -qF "Allow Clip Vault to send you notifications?" "$OUT/00-grant.xml" 2>/dev/null || grep -qF "send you notifications" "$OUT/00-grant.xml" 2>/dev/null; then
+  tap_text "Allow" exact || true
+  sleep 3
+  launch
+  sleep 5
+fi
 shot 01-welcome 1
 dump_ui 01-welcome
 check "welcome title" "CLIP VAULT" "$OUT/01-welcome.xml"
@@ -307,7 +315,7 @@ check "main filter codes" "CODES" "$OUT/06-empty.xml"
 check "main empty count" "0 CLIPS SECURED" "$OUT/06-empty.xml"
 
 # ---------- 2. share-to-vault: a link with tracking ----------
-adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://example.com/page?utm_source=ig&id=42" -n $PKG/.MainActivity >/dev/null 2>&1 || true
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?utm_source=ig&id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
 shot 07-link 1
 dump_ui 07-link
@@ -381,7 +389,7 @@ check "list shows pinned badge" "▲ PINNED" "$OUT/12b-list.xml"
 check "list shows done link text" "example.com/page?id=42" "$OUT/12b-list.xml"
 
 # ---------- 4. duplicate detection + sensitive code clip ----------
-adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "https://example.com/page?utm_source=ig&id=42" -n $PKG/.MainActivity >/dev/null 2>&1 || true
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://example.com/page?utm_source=ig&id=42'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
 sleep 2
 dump_ui 13-duplicate
 check "duplicate badge seen before" "SEEN BEFORE ×2" "$OUT/13-duplicate.xml"
