@@ -3,11 +3,14 @@ on: workflow_dispatch
 permissions:
   contents: write
   actions: write
+  workflows: write
 jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - name: Download and extract the source upload
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -19,8 +22,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm --ignore-unmatch .github/workflows/apply.yml || true
           git add -A
-          git rm --ignore-unmatch .github/workflows/apply.yml
           git commit -m "Clip Vault 1.0: full app source" || true
           git push origin HEAD:main
       - name: Trigger the build
