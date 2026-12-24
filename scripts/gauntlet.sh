@@ -772,7 +772,10 @@ check "category colour banner" "Category colour: ORANGE" "$OUT/23d-colour.xml"
 
 tap_text "CLIPS" exact || true
 sleep 2
-row_swipe_to "School" left 12 || true
+if ! row_swipe_to "School" left 12; then
+  for _k in 1 2 3 4 5 6 7 8; do chips_swipe right; done
+  row_swipe_to "School" left 16 || true
+fi
 dump_ui 23b-clips
 check "custom category chip on main" "School" "$OUT/23b-clips.xml"
 for _k in 1 2 3 4 5 6 7 8 9 10; do chips_swipe right; done
@@ -977,7 +980,13 @@ dump_ui 29e-more
 scroll_down
 sleep 1
 dump_ui 29f-more
-MORE_XMLS="$OUT/29-more.xml $OUT/29b-more.xml $OUT/29c-more.xml $OUT/29d-more.xml $OUT/29e-more.xml $OUT/29f-more.xml"
+scroll_down
+sleep 1
+dump_ui 29g-more
+scroll_down
+sleep 1
+dump_ui 29h-more
+MORE_XMLS="$OUT/29-more.xml $OUT/29b-more.xml $OUT/29c-more.xml $OUT/29d-more.xml $OUT/29e-more.xml $OUT/29f-more.xml $OUT/29g-more.xml $OUT/29h-more.xml"
 check_any "more feedback toggle" "Vibration &amp; sound on save" $MORE_XMLS
 check_any "more shake toggle" "Shake to save" $MORE_XMLS
 check_any "more pinned notif toggle" "Pinned clip in notifications" $MORE_XMLS
@@ -990,7 +999,12 @@ check_any "more duplicates button" "DUPLICATES" $MORE_XMLS
 check_any "more trash button" "TRASH (" $MORE_XMLS
 check_any "more a11y status" "Accessibility helper" $MORE_XMLS
 check_any "more backup reminder switch" "Backup reminder every 14 days" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.3" $MORE_XMLS
+check_any "more clipboard auto-clear" "CLIPBOARD AUTO-CLEAR" $MORE_XMLS
+check_any "more appearance section" "APPEARANCE" $MORE_XMLS
+check_any "more text size setting" "TEXT SIZE" $MORE_XMLS
+check_any "more compact cards switch" "Compact cards" $MORE_XMLS
+check_any "more image quality setting" "IMAGE QUALITY" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.4" $MORE_XMLS
 
 # stats screen
 scroll_top
@@ -1030,6 +1044,14 @@ sleep 2
 dump_ui 38-dupes
 check "dupes title" "DUPLICATES" "$OUT/38-dupes.xml"
 check "dupes empty state" "NO DUPLICATES" "$OUT/38-dupes.xml"
+check "dupes similar chip" "SIMILAR" "$OUT/38-dupes.xml"
+check "dupes exact chip" "EXACT" "$OUT/38-dupes.xml"
+tap_text "SIMILAR" exact || true
+sleep 2
+dump_ui 38b-dupes
+check "dupes similar empty state" "NO SIMILAR CLIPS" "$OUT/38b-dupes.xml"
+tap_text "EXACT" exact || true
+sleep 1
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -1049,7 +1071,7 @@ dump_ui 30-eggs
 check "eggs log header" "EGGS" "$OUT/30-eggs.xml"
 check "eggs log hint" "EGG OF THE DAY" "$OUT/30-eggs.xml"
 check "eggs log locked slots" "???" "$OUT/30-eggs.xml"
-check "eggs log found count" "/150" "$OUT/30-eggs.xml"
+check "eggs log found count" "/156" "$OUT/30-eggs.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -1073,6 +1095,10 @@ sleep 2
 dump_ui 32-backup-done
 check "backup saved text" "Saved backup:" "$OUT/32-backup-done.xml"
 check "backup share button" "SHARE BACKUP" "$OUT/32-backup-done.xml"
+scroll_down
+sleep 1
+dump_ui 32a-folder
+check_any "backup folder copy button" "SAVE COPY TO FOLDER" "$OUT/32-backup-done.xml" "$OUT/32a-folder.xml"
 adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/backup_ls.txt" || true
 if grep -qi "clipvault-backup" "$OUT/backup_ls.txt"; then echo "backup file written: YES" >> "$OUT/checks.txt"; else echo "backup file written: NO" >> "$OUT/checks.txt"; fi
 BFN=$(tr -d '\r' < "$OUT/backup_ls.txt" | grep -m1 '\.cvault' || true)
@@ -1082,8 +1108,8 @@ if grep -qF '"ct"' "$OUT/backup_file.txt"; then echo "backup has ciphertext: YES
 scroll_down
 sleep 1
 dump_ui 32b-plain
-check "plain export card" "PLAIN EXPORT" "$OUT/32b-plain.xml"
-check "plain export csv button" "EXPORT CSV" "$OUT/32b-plain.xml"
+check_any "plain export card" "PLAIN EXPORT" "$OUT/32a-folder.xml" "$OUT/32b-plain.xml"
+check_any "plain export csv button" "EXPORT CSV" "$OUT/32a-folder.xml" "$OUT/32b-plain.xml"
 tap_scroll "EXPORT CSV" 3 || true
 sleep 1
 dump_ui 32c-csv
@@ -1095,6 +1121,24 @@ check "txt saved text" "Saved TXT:" "$OUT/32d-txt.xml"
 adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/export_ls.txt" || true
 if grep -q "clipvault-clips-.*\.csv" "$OUT/export_ls.txt"; then echo "csv file written: YES" >> "$OUT/checks.txt"; else echo "csv file written: NO" >> "$OUT/checks.txt"; fi
 if grep -q "clipvault-clips-.*\.txt" "$OUT/export_ls.txt"; then echo "txt file written: YES" >> "$OUT/checks.txt"; else echo "txt file written: NO" >> "$OUT/checks.txt"; fi
+tap_scroll "EXPORT ZIP" 4 || true
+sleep 2
+wait_dump 32e-zip "Saved ZIP:" 5
+check "zip saved text" "Saved ZIP:" "$OUT/32e-zip.xml"
+check "zip share button" "SHARE ZIP" "$OUT/32e-zip.xml"
+adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/export_ls.txt" || true
+if grep -q "clipvault-full-.*\.zip" "$OUT/export_ls.txt"; then echo "zip file written: YES" >> "$OUT/checks.txt"; else echo "zip file written: NO" >> "$OUT/checks.txt"; fi
+ZFN=$(tr -d '\r' < "$OUT/export_ls.txt" | grep -m1 'clipvault-full-.*\.zip' || true)
+if [ -n "$ZFN" ]; then
+  adb shell run-as $PKG cat "files/export/$ZFN" 2>/dev/null | head -c 2 > "$OUT/zip_head.txt" || true
+  if [ "$(head -c 2 "$OUT/zip_head.txt")" = "PK" ]; then echo "zip has PK header: YES" >> "$OUT/checks.txt"; else echo "zip has PK header: NO" >> "$OUT/checks.txt"; fi
+else
+  echo "zip has PK header: NO" >> "$OUT/checks.txt"
+fi
+scroll_down
+sleep 1
+dump_ui 32f-import
+check_any "import zip button" "CHOOSE ZIP BUNDLE" "$OUT/32e-zip.xml" "$OUT/32f-import.xml"
 scroll_top
 sleep 1
 tap_text "← BACK" exact || true
@@ -1160,6 +1204,7 @@ sleep 2
 shot 40-trash 1
 dump_ui 40-trash
 check "trash screen title" "TRASH" "$OUT/40-trash.xml"
+check "trash search field" "Search trash field" "$OUT/40-trash.xml"
 check "trash entry listed" "My Link" "$OUT/40-trash.xml"
 check "trash has restore" "RESTORE" "$OUT/40-trash.xml"
 tap_text "RESTORE" exact || true

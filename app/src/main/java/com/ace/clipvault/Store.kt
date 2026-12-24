@@ -80,6 +80,10 @@ class ClipStore private constructor(context: Context) {
     var biometricOn by mutableStateOf(false)
     var sortMode by mutableStateOf(0)
     var themeIdx by mutableStateOf(0)
+    var clipClearSec by mutableStateOf(0)
+    var textScaleIdx by mutableStateOf(1)
+    var compactCards by mutableStateOf(false)
+    var imageQualityIdx by mutableStateOf(1)
     var lockDelaySec by mutableStateOf(0)
     var lastBackupAt by mutableStateOf(0L)
     var backupReminderOn by mutableStateOf(true)
@@ -150,6 +154,10 @@ class ClipStore private constructor(context: Context) {
                 biometricOn = st.optBoolean("biometricOn", false)
                 sortMode = st.optInt("sortMode", 0)
                 themeIdx = st.optInt("theme", 0)
+                clipClearSec = st.optInt("clipClearSec", 0)
+                textScaleIdx = st.optInt("textScaleIdx", 1)
+                compactCards = st.optBoolean("compactCards", false)
+                imageQualityIdx = st.optInt("imageQualityIdx", 1)
                 lockDelaySec = st.optInt("lockDelay", 0)
                 lastBackupAt = st.optLong("lastBackupAt", 0L)
                 backupReminderOn = st.optBoolean("backupReminderOn", true)
@@ -254,6 +262,10 @@ class ClipStore private constructor(context: Context) {
             st.put("lockDelay", lockDelaySec)
             st.put("lastBackupAt", lastBackupAt)
             st.put("backupReminderOn", backupReminderOn)
+            st.put("clipClearSec", clipClearSec)
+            st.put("textScaleIdx", textScaleIdx)
+            st.put("compactCards", compactCards)
+            st.put("imageQualityIdx", imageQualityIdx)
             val ccMap = JSONObject()
             for ((k, v) in CatColors.overrides) ccMap.put(k, v)
             st.put("catColors", ccMap)
@@ -442,6 +454,40 @@ class ClipStore private constructor(context: Context) {
         lastMsg = "Theme: ${C.ThemeNames[themeIdx]}"
     }
 
+    fun setClipClear(sec: Int) {
+        clipClearSec = sec
+        if (sec <= 0) ClipClear.cancel(app)
+        save()
+        if (sec > 0) awardEgg("clear_timer")
+        lastMsg = if (sec <= 0) "Clipboard auto-clear off" else "Clipboard clears ${sec}s after copy"
+    }
+
+    fun textScale(): Float = when (textScaleIdx) { 0 -> 0.88f; 2 -> 1.16f; else -> 1f }
+
+    fun setTextScale(i: Int) {
+        textScaleIdx = i.coerceIn(0, 2)
+        save()
+        awardEgg("text_size")
+        lastMsg = "Text size: " + when (textScaleIdx) { 0 -> "SMALL"; 2 -> "LARGE"; else -> "NORMAL" }
+    }
+
+    fun setCompactCards(on: Boolean) {
+        compactCards = on
+        save()
+        if (on) awardEgg("compact_on")
+        lastMsg = if (on) "Compact cards: ON" else "Compact cards: OFF"
+    }
+
+    fun imageMaxDim(): Int = when (imageQualityIdx) { 0 -> 1280; 2 -> 2400; else -> 1600 }
+    fun imageJpegQuality(): Int = when (imageQualityIdx) { 0 -> 70; 2 -> 92; else -> 85 }
+
+    fun setImageQuality(i: Int) {
+        imageQualityIdx = i.coerceIn(0, 2)
+        save()
+        awardEgg("img_quality")
+        lastMsg = "Image quality: " + when (imageQualityIdx) { 0 -> "SMALL"; 2 -> "SHARP"; else -> "NORMAL" }
+    }
+
     fun setLockDelay(sec: Int) {
         lockDelaySec = sec
         save()
@@ -525,12 +571,13 @@ class ClipStore private constructor(context: Context) {
             app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             var sample = 1
             val maxDim = maxOf(opts.outWidth, opts.outHeight)
-            if (maxDim > 0) while (maxDim / sample > 1600) sample *= 2
+            val cap = imageMaxDim()
+            if (maxDim > 0) while (maxDim / sample > cap) sample *= 2
             val o2 = BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
             val name = "img_" + UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
             val f = File(imageDir, name)
-            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, imageJpegQuality(), it) }
             val bytes = f.readBytes()
             Pair(name, ClipUtil.md5(bytes))
         } catch (_: Throwable) {
@@ -948,14 +995,25 @@ class ClipStore private constructor(context: Context) {
         }
     }
 
-    fun duplicateGroups(): List<List<Clip>> {
+    fun duplicateGroups(similar: Boolean = false): List<List<Clip>> {
         val map = LinkedHashMap<String, MutableList<Clip>>()
         for (c in clips) {
             if (c.hidden && !hiddenUnlocked) continue
-            val key = when {
-                c.imagePath != null && c.hash.isNotBlank() -> "img:" + c.hash
-                c.imagePath == null && c.text.isNotBlank() -> "txt:" + c.text.trim()
-                else -> ""
+            val key = if (similar) {
+                when {
+                    c.imagePath != null && c.hash.isNotBlank() -> "img:" + c.hash
+                    c.imagePath == null && c.text.isNotBlank() -> {
+                        val n = ClipUtil.fuzzyKey(c.text)
+                        if (n.length >= 6) "sim:" + n else ""
+                    }
+                    else -> ""
+                }
+            } else {
+                when {
+                    c.imagePath != null && c.hash.isNotBlank() -> "img:" + c.hash
+                    c.imagePath == null && c.text.isNotBlank() -> "txt:" + c.text.trim()
+                    else -> ""
+                }
             }
             if (key.isEmpty()) continue
             map.getOrPut(key) { mutableListOf() }.add(c)
@@ -1069,6 +1127,7 @@ class ClipStore private constructor(context: Context) {
                 cm.setPrimaryClip(ClipData.newPlainText("Clip Vault", c.text))
                 lastSelfCopy = c.text
                 lastSelfCopyAt = System.currentTimeMillis()
+                if (clipClearSec > 0) ClipClear.schedule(app, c.text, clipClearSec) else ClipClear.cancel(app)
             }
             c.useCount += 1
             c.lastUsedAt = System.currentTimeMillis()
@@ -1078,7 +1137,7 @@ class ClipStore private constructor(context: Context) {
             awardEgg("first_copy")
             if (n >= 10) awardEgg("copy_10")
             if (n >= 28) awardEgg("copy_28")
-            lastMsg = "[SYSTEM] Copied - paste anywhere"
+            lastMsg = if (c.imagePath == null && clipClearSec > 0) "[SYSTEM] Copied - clears in ${clipClearSec}s" else "[SYSTEM] Copied - paste anywhere"
             true
         } catch (_: Throwable) {
             false
@@ -1423,6 +1482,102 @@ class ClipStore private constructor(context: Context) {
     }
 
     private fun imagePathPresent(o: JSONObject): Boolean = o.has("imagePath") && !o.isNull("imagePath") && o.optString("imagePath").isNotEmpty()
+
+    // ---------- full zip bundle (plain, includes image files) ----------
+
+    fun exportZip(): String? {
+        return try {
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val f = File(exportDir, "clipvault-full-$stamp.zip")
+            java.util.zip.ZipOutputStream(FileOutputStream(f)).use { zos ->
+                val root = JSONObject()
+                root.put("app", "clipvault")
+                root.put("kind", "plain-zip")
+                root.put("version", 1)
+                root.put("createdAt", System.currentTimeMillis())
+                val arr = JSONArray()
+                val written = mutableSetOf<String>()
+                for (c in clips) {
+                    if (c.hidden && !hiddenUnlocked) continue
+                    arr.put(c.toJson())
+                    val name = c.imagePath
+                    if (name != null && name !in written) {
+                        val img = File(imageDir, name)
+                        if (img.exists()) {
+                            written.add(name)
+                            zos.putNextEntry(java.util.zip.ZipEntry("images/$name"))
+                            img.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+                root.put("clips", arr)
+                val cats = JSONArray()
+                for (cc in customCats) cats.put(JSONObject().put("name", cc.name).put("colorIdx", cc.colorIdx))
+                root.put("categories", cats)
+                zos.putNextEntry(java.util.zip.ZipEntry("clips.json"))
+                zos.write(root.toString().toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            awardEgg("zip_export")
+            f.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun importZip(zipFile: File): Int? {
+        return try {
+            var count = 0
+            var manifest: JSONObject? = null
+            java.util.zip.ZipInputStream(zipFile.inputStream()).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val ename = entry.name ?: ""
+                    if (ename == "clips.json") {
+                        val txt = zis.readBytes().toString(Charsets.UTF_8)
+                        if (txt.isNotBlank()) manifest = JSONObject(txt)
+                    } else if (ename.startsWith("images/")) {
+                        val imgName = ename.removePrefix("images/")
+                        if (imgName.isNotBlank() && imgName.endsWith(".jpg") && imgName.none { it == '/' || it == '\\' || it == ':' }) {
+                            val out = File(imageDir, imgName)
+                            if (!out.exists()) FileOutputStream(out).use { zis.copyTo(it) }
+                        }
+                    }
+                    try { zis.closeEntry() } catch (_: Throwable) {}
+                    entry = try { zis.nextEntry } catch (_: Throwable) { null }
+                }
+            }
+            val m = manifest ?: return null
+            if (m.optString("app") != "clipvault") return null
+            val arr = m.optJSONArray("clips") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val c = Clip.fromJson(o)
+                val dup = clips.any { it.id == c.id || (c.imagePath == null && it.imagePath == null && it.text == c.text) || (c.imagePath != null && it.hash.isNotEmpty() && it.hash == c.hash) }
+                if (!dup) {
+                    if (c.imagePath != null && !File(imageDir, c.imagePath!!).exists()) continue
+                    clips.add(c)
+                    count += 1
+                }
+            }
+            val cats = m.optJSONArray("categories")
+            if (cats != null) {
+                for (i in 0 until cats.length()) {
+                    val o = cats.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    if (n.isNotBlank() && customCats.none { it.name == n } && BUILTIN_CATS.none { it.first == n }) {
+                        customCats.add(CustomCat(n, o.optInt("colorIdx", 0)))
+                    }
+                }
+            }
+            if (count > 0) awardEgg("import_1")
+            save()
+            count
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     // ---------- eggs ----------
 

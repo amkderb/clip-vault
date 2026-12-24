@@ -111,6 +111,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".ClipClearReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
 

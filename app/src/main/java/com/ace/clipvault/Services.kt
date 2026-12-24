@@ -9,6 +9,7 @@ import android.app.Service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,53 @@ const val ACTION_REMINDER = "com.ace.clipvault.ACTION_REMINDER"
 const val CH_WATCH = "cv_watch"
 const val CH_REMIND = "cv_remind"
 const val NOTIF_ID = 11
+const val ACTION_CLEAR_CLIPBOARD = "com.ace.clipvault.ACTION_CLEAR_CLIPBOARD"
+
+object ClipClear {
+    fun schedule(ctx: Context, expected: String, sec: Int) {
+        try {
+            val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+            val i = baseIntent(ctx).putExtra("expect", expected)
+            val pi = PendingIntent.getBroadcast(ctx, 77, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            am.set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + sec * 1000L, pi)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun cancel(ctx: Context) {
+        try {
+            val pi = PendingIntent.getBroadcast(ctx, 77, baseIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            ctx.getSystemService(AlarmManager::class.java)?.cancel(pi)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun baseIntent(ctx: Context): Intent = Intent(ctx, ClipClearReceiver::class.java).setAction(ACTION_CLEAR_CLIPBOARD)
+}
+
+class ClipClearReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        try {
+            val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+            if (!cm.hasPrimaryClip()) return
+            val data = cm.primaryClip ?: return
+            val label = data.description?.label?.toString() ?: ""
+            if (label != "Clip Vault") return
+            if (data.itemCount <= 0) return
+            val txt = data.getItemAt(0).text?.toString() ?: ""
+            val expect = intent?.getStringExtra("expect") ?: ""
+            if (expect.isNotEmpty() && txt != expect) return
+            if (Build.VERSION.SDK_INT >= 28) {
+                cm.clearPrimaryClip()
+            } else {
+                @Suppress("DEPRECATION")
+                cm.setPrimaryClip(ClipData.newPlainText("Clip Vault", ""))
+            }
+            ClipStore.get(context).lastSelfCopy = ""
+        } catch (_: Throwable) {
+        }
+    }
+}
 
 object Reminders {
     fun schedule(ctx: Context, clipId: String, at: Long) {

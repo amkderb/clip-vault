@@ -68,6 +68,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
     var pan by remember(clipId) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val catColor = CatColors.colorOf(clip.category, store.customCats)
     val rev = store.rev
+    val ts = store.textScale()
     val rank = CatColors.rankOf(clip.category, store.customCats)
 
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
@@ -79,7 +80,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                     TypeBadge(clip.type, 36)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (clip.isMaskedNow() && !revealed) "Sensitive clip" else clip.displayName(), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(if (clip.isMaskedNow() && !revealed) "Sensitive clip" else clip.displayName(), color = C.Text, fontSize = (15f * ts).sp, fontWeight = FontWeight.Bold)
                         Text(
                             "${clip.category} · RANK $rank · ${ClipUtil.timeAgo(clip.createdAt)}",
                             color = catColor, fontSize = 10.sp, fontWeight = FontWeight.Bold
@@ -132,7 +133,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 val masked = clip.isMaskedNow() && !revealed
                 Text(
                     text = if (masked) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" else if (clip.text.isBlank()) "(image clip)" else clip.text,
-                    color = C.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                    color = C.Text, fontSize = (14f * ts).sp, fontFamily = FontFamily.Monospace,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))

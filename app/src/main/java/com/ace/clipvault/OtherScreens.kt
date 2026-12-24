@@ -302,6 +302,16 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Tile: edit Quick Settings → add 'Save clipboard'. Share any text or image to Clip Vault from another app, or long-press the app icon for Quick note.", color = C.Dim, fontSize = 10.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("IMAGE QUALITY", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("How big and sharp copied images are saved. SMALL saves the most space.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("SMALL", store.imageQualityIdx == 0, C.Cyan) { store.setImageQuality(0) }
+                    PChip("NORMAL", store.imageQualityIdx == 1, C.Cyan) { store.setImageQuality(1) }
+                    PChip("SHARP", store.imageQualityIdx == 2, C.Cyan) { store.setImageQuality(2) }
+                }
             }
             Spacer(Modifier.height(12.dp))
 
@@ -310,6 +320,30 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 SwitchRow("Vibration & sound on save", "Small buzz and beep when a clip lands", store.feedbackOn) { store.setFeedback(it) }
                 SwitchRow("Shake to save", "Shake the phone to save the current clipboard while the watcher runs", store.shakeOn) { store.setShake(it) }
                 SwitchRow("Pinned clip in notifications", "Show the pinned clip with a COPY button in the watcher notification", store.notifyPinned) { store.changeNotifyPinned(it) }
+                Spacer(Modifier.height(8.dp))
+                Text("CLIPBOARD AUTO-CLEAR", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("After you copy a clip back out, your phone's clipboard wipes itself after this long so the text doesn't hang around for other apps.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("OFF", store.clipClearSec == 0, C.Mint) { store.setClipClear(0) }
+                    PChip("15 SEC", store.clipClearSec == 15, C.Mint) { store.setClipClear(15) }
+                    PChip("60 SEC", store.clipClearSec == 60, C.Mint) { store.setClipClear(60) }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("APPEARANCE", color = C.Gold)
+            KCard(accent = C.Gold) {
+                Text("TEXT SIZE", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("SMALL", store.textScaleIdx == 0, C.Gold) { store.setTextScale(0) }
+                    PChip("NORMAL", store.textScaleIdx == 1, C.Gold) { store.setTextScale(1) }
+                    PChip("LARGE", store.textScaleIdx == 2, C.Gold) { store.setTextScale(2) }
+                }
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("Compact cards", "One-line clip cards with no preview text - more clips on screen", store.compactCards) { store.setCompactCards(it) }
             }
             Spacer(Modifier.height(12.dp))
 
@@ -400,6 +434,43 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
     var impMsg by remember { mutableStateOf("") }
     var csvPath by remember { mutableStateOf("") }
     var txtPath by remember { mutableStateOf("") }
+    var zipPath by remember { mutableStateOf("") }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && expPath.isNotEmpty()) {
+            try {
+                val name = File(expPath).name
+                val resolver = ctx.contentResolver
+                val docUri = android.provider.DocumentsContract.createDocument(resolver, uri, "application/octet-stream", name)
+                if (docUri != null) {
+                    resolver.openOutputStream(docUri)?.use { out -> File(expPath).inputStream().use { it.copyTo(out) } }
+                    store.lastMsg = "Backup copied to folder"
+                } else {
+                    store.lastMsg = "Couldn't write to that folder"
+                }
+            } catch (_: Throwable) {
+                store.lastMsg = "Couldn't write to that folder"
+            }
+        }
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val tmp = File(ctx.cacheDir, "cv_import.zip")
+                ctx.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
+                val n = store.importZip(tmp)
+                if (n == null) {
+                    impErr = "Not a Clip Vault zip bundle"
+                    impMsg = ""
+                } else {
+                    impMsg = "Imported $n clips from zip"
+                    impErr = ""
+                }
+                try { tmp.delete() } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                impErr = "Couldn't read that zip"
+            }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -468,6 +539,11 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                             store.lastMsg = "Couldn't share"
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    PGhostButton("SAVE COPY TO FOLDER", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) {
+                        try { folderPicker.launch(null) } catch (_: Throwable) { store.lastMsg = "Couldn't open folders" }
+                    }
+                    Text("Writes the same encrypted .cvault file into a folder you pick, like Downloads or a Drive folder, so it survives a wipe.", color = C.Dim, fontSize = 10.sp)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -498,6 +574,18 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     PGhostButton("SHARE TXT", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, txtPath, "text/plain", "Share TXT") }
                 }
+                Spacer(Modifier.height(8.dp))
+                PButton("EXPORT ZIP", modifier = Modifier.fillMaxWidth(), bg = C.Gold) {
+                    val p = store.exportZip()
+                    if (p == null) store.lastMsg = "Couldn't write the ZIP" else { zipPath = p; store.lastMsg = "Zip bundle exported" }
+                }
+                Text("Full zip bundle: every clip and its image files in one .zip for moving to a new phone. Unencrypted, so keep it private.", color = C.Muted, fontSize = 11.sp)
+                if (zipPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved ZIP: " + File(zipPath).name, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    PGhostButton("SHARE ZIP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, zipPath, "application/zip", "Share ZIP") }
+                }
             }
             Spacer(Modifier.height(12.dp))
             KCard(accent = C.Gold) {
@@ -505,6 +593,8 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                 Text("Pick a Clip Vault .cvault backup and enter its password. Clips merge into this vault; nothing already here is deleted.", color = C.Muted, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
                 PGhostButton("CHOOSE BACKUP FILE", modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
+                Spacer(Modifier.height(6.dp))
+                PGhostButton("CHOOSE ZIP BUNDLE", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { zipPicker.launch(arrayOf("*/*")) }
                 if (importName.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text("File: $importName", color = C.Mint, fontSize = 11.sp)
@@ -870,22 +960,31 @@ private fun StatLine(label: String, value: String) {
 fun DuplicatesScreen(store: ClipStore, onBack: () -> Unit) {
     LaunchedEffect(Unit) { store.awardEgg("dupes_open") }
     val rev = store.rev
-    val groups = store.duplicateGroups()
+    var similar by remember { mutableStateOf(false) }
+    val groups = store.duplicateGroups(similar)
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
         ScreenHeader("DUPLICATES", onBack = onBack, right = "${groups.size} GROUP(S)")
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+            PChip("EXACT", !similar, C.Orange) { similar = false }
+            PChip("SIMILAR", similar, C.Gold) {
+                similar = true
+                store.awardEgg("similar_toggle")
+            }
+        }
+        Text(if (similar) "SIMILAR ignores capitals, spaces, punctuation and link tracking, so near-copies group together." else "EXACT matches clips with the same text or the same image. Switch to SIMILAR for near-copies.", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (groups.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 VaultIcon(54)
                 Spacer(Modifier.height(8.dp))
-                Text("NO DUPLICATES", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("Every clip in the vault is one of a kind", color = C.Muted, fontSize = 11.sp)
+                Text(if (similar) "NO SIMILAR CLIPS" else "NO DUPLICATES", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(if (similar) "Nothing in the vault looks like a near-copy" else "Every clip in the vault is one of a kind", color = C.Muted, fontSize = 11.sp)
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(groups.size) { gi ->
                     val group = groups[gi]
                     KCard(accent = C.Orange) {
-                        SectionTitle("SAME CLIP ×${group.size}", right = "KEEP ONE", color = C.Orange)
+                        SectionTitle(if (similar) "SIMILAR CLIP ×${group.size}" else "SAME CLIP ×${group.size}", right = "KEEP ONE", color = C.Orange)
                         for (c in group) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -908,16 +1007,25 @@ fun DuplicatesScreen(store: ClipStore, onBack: () -> Unit) {
 fun TrashScreen(store: ClipStore, onBack: () -> Unit) {
     LaunchedEffect(Unit) { store.awardEgg("trash_open") }
     val rev = store.rev
-    val list = store.trash.toList()
+    var tq by remember { mutableStateOf("") }
+    val all = store.trash.toList()
+    val ql = tq.trim().lowercase()
+    val list = if (ql.isEmpty()) all else all.filter {
+        it.clip.displayName().lowercase().contains(ql) || it.clip.text.lowercase().contains(ql) || it.clip.category.lowercase().contains(ql)
+    }
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
-        ScreenHeader("TRASH", onBack = onBack, right = "${list.size} ITEM(S)")
+        ScreenHeader("TRASH", onBack = onBack, right = "${all.size} ITEM(S)")
         Text("Deleted clips wait here for 30 days. Restore one or empty the trash for good.", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (all.isNotEmpty()) {
+            KField(tq, { tq = it }, "Search trash", "Search trash field")
+            Spacer(Modifier.height(8.dp))
+        }
         if (list.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 VaultIcon(54)
                 Spacer(Modifier.height(8.dp))
-                Text("TRASH IS EMPTY", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text("Nothing waiting to come back", color = C.Muted, fontSize = 11.sp)
+                Text(if (all.isEmpty()) "TRASH IS EMPTY" else "NO MATCHES IN TRASH", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(if (all.isEmpty()) "Nothing waiting to come back" else "Try another word or clear the search", color = C.Muted, fontSize = 11.sp)
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {

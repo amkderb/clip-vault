@@ -613,6 +613,8 @@ fun ClipCard(
     val scope = rememberCoroutineScope()
     val starBounce = remember { Animatable(1f) }
     val isFresh = store.freshId == clip.id
+    val compact = store.compactCards
+    val ts = store.textScale()
     val bg by animateColorAsState(
         targetValue = if (isFresh) C.Mint.copy(alpha = 0.16f) else C.Card.copy(alpha = 0.92f),
         animationSpec = tween(600),
@@ -633,12 +635,12 @@ fun ClipCard(
     val catColor = CatColors.colorOf(clip.category, store.customCats)
     val rank = CatColors.rankOf(clip.category, store.customCats)
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(4.dp)).background(bg)
+        Modifier.fillMaxWidth().padding(bottom = if (compact) 5.dp else 8.dp).clip(RoundedCornerShape(4.dp)).background(bg)
             .border(if (selected) 2.dp else 1.dp, borderCol, RoundedCornerShape(4.dp))
             .combinedClickable(
                 onClick = { if (selectMode) onToggleSelect() else onOpen() },
                 onLongClick = { onLongPress() }
-            ).padding(11.dp)
+            ).padding(if (compact) 8.dp else 11.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (selectMode) {
@@ -657,15 +659,17 @@ fun ClipCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (clip.isMaskedNow()) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" else clip.displayName(),
-                    color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    color = C.Text, fontSize = ((if (compact) 13f else 14f) * ts).sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                if (clip.isMaskedNow()) {
-                    Text("Sensitive clip · tap to reveal", color = C.Muted, fontSize = 12.sp, maxLines = 1)
-                } else {
-                    val preview = if (clip.imagePath != null) "Image clip" else clip.preview()
-                    if (preview.isNotBlank() && preview != clip.displayName()) {
-                        Text(preview, color = C.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!compact) {
+                    if (clip.isMaskedNow()) {
+                        Text("Sensitive clip · tap to reveal", color = C.Muted, fontSize = (12f * ts).sp, maxLines = 1)
+                    } else {
+                        val preview = if (clip.imagePath != null) "Image clip" else clip.preview()
+                        if (preview.isNotBlank() && preview != clip.displayName()) {
+                            Text(preview, color = C.Muted, fontSize = (12f * ts).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -684,7 +688,7 @@ fun ClipCard(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (clip.label > 0) {
                 Box(
@@ -705,7 +709,7 @@ fun ClipCard(
                 color = C.Dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
         }
-        if (clip.pinned || clip.seenCount > 1 || isFresh || clip.hidden) {
+        if (!compact && (clip.pinned || clip.seenCount > 1 || isFresh || clip.hidden)) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (isFresh) Badge("NEW", C.Mint)

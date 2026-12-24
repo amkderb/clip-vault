@@ -173,6 +173,12 @@ object ClipUtil {
         }
     }
 
+    fun fuzzyKey(text: String): String {
+        val t = text.trim().lowercase()
+        val cleaned = t.replace(Regex("^https?://(www\\.)?"), "").substringBefore('?').substringBefore('#')
+        return cleaned.replace(Regex("[^\\p{L}\\p{N}]+"), "")
+    }
+
     fun wordCount(text: String): Int =
         text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
 

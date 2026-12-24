@@ -156,7 +156,13 @@ object Eggs {
         Egg("bulk_tag", "Tag Storm", "Tag several clips at once"),
         Egg("cat_color", "Painter", "Change a category's colour"),
         Egg("date_custom", "Time Traveller", "Pick your own date range"),
-        Egg("streak_3", "Three-Day Flame", "Save clips three days in a row")
+        Egg("streak_3", "Three-Day Flame", "Save clips three days in a row"),
+        Egg("clear_timer", "Auto-Clear Timer", "Pick how long the clipboard keeps a copy before it wipes itself"),
+        Egg("text_size", "Type Setter", "Change the clip text size in settings"),
+        Egg("compact_on", "Compact Mode", "Turn compact cards on"),
+        Egg("img_quality", "Pixel Picker", "Change how sharp saved images are"),
+        Egg("zip_export", "Bundle Maker", "Export the full zip bundle"),
+        Egg("similar_toggle", "Near-Duplicate Hunter", "Switch the duplicate finder to similar clips")
     )
 
     val funLines = listOf(

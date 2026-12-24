@@ -13,10 +13,20 @@ Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vau
 - Image clips: thumbnails in the list, big preview in the clip with pinch-zoom and drag
 - Smart actions: clean/open link, dial, WhatsApp, SMS, email, open address in maps, QR maker, QR scan in images, append clipboard
 - Home-screen widgets: the 3-clip list (with COPY PINNED) and a 1-clip mini, both resizable; Quick Settings tile, static shortcuts, pinned clip in the notification shade, quick note from the notification
-- 150 hidden easter eggs with one daily hint and a log in settings
+- 156 hidden easter eggs with one daily hint and a log in settings
 - No internet permission, no account, no Google Play, phone only
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
+
+## Version 1.4
+- Clipboard auto-clear: after you copy a clip back out, the phone clipboard wipes itself after OFF / 15 SEC / 60 SEC (Settings > FEEDBACK), with a live alarm so it works even if the app was closed
+- Text size setting (SMALL / NORMAL / LARGE) for the clip list and the clip screen, plus a COMPACT cards mode that shows one line per clip
+- Image quality setting (SMALL / NORMAL / SHARP) controls the max size and JPEG quality of saved image clips
+- Duplicate finder gains SIMILAR mode: ignores capitals, spaces, punctuation and link tracking params so near-copies group together (EXACT stays the default)
+- Trash screen search field, and a NO MATCHES state
+- Full .zip bundle export (all clips plus their image files and categories in one file) and import from a .zip bundle, for moving to a new phone
+- Encrypted backup can be written straight into a folder you pick (Downloads, Drive folder) via the system folder picker
+- 6 new hidden eggs (156 total)
 
 ## Version 1.3
 - Smart detection: emails land in a new Contacts category (rank A), IBANs land in Numbers instead of Codes
