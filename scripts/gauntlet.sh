@@ -294,22 +294,26 @@ def bounds(n):
         if b is not None: return b
         cur = parent.get(cur)
     return None
-found = {}
+found_exact = {}
+found_loose = {}
 for n in root.iter('node'):
     t = (n.get('text') or '').strip()
+    b = bounds(n)
+    if not b: continue
+    y = (b[1] + b[3]) // 2
     for a in anchors:
-        y = None
-        if t.startswith(a) or t == a:
-            b = bounds(n)
-            if b: y = (b[1] + b[3]) // 2
-        elif a in t:
-            b = bounds(n)
-            if b: y = (b[1] + b[3]) // 2
-        if y is not None and a not in found:
-            found[a] = y
+        if t == a:
+            if a not in found_exact: found_exact[a] = y
+        elif t.startswith(a) or a in t:
+            if a not in found_loose: found_loose[a] = y
+printed = False
 for a in anchors:
-    if a in found:
-        print(found[a]); break
+    if a in found_exact:
+        print(found_exact[a]); printed = True; break
+if not printed:
+    for a in anchors:
+        if a in found_loose:
+            print(found_loose[a]); break
 PY
 )
   echo "$y" | tr -d '\r' | tail -1
@@ -553,7 +557,6 @@ check "detail qr code" "QR CODE" "$OUT/08-detail.xml"
 check "detail copy" "COPY" "$OUT/08-detail.xml"
 check "detail share" "SHARE" "$OUT/08-detail.xml"
 check "detail custom name" "CUSTOM NAME" "$OUT/08-detail.xml"
-check "detail category" "CATEGORY" "$OUT/08-detail.xml"
 check "detail rank line" "RANK B" "$OUT/08-detail.xml"
 check "detail append" "APPEND CLIPBOARD" "$OUT/08-detail.xml"
 scroll_down
@@ -569,6 +572,7 @@ scroll_down
 sleep 1
 dump_ui 08e-detail
 DETAIL_XMLS="$OUT/08-detail.xml $OUT/08b-detail.xml $OUT/08c-detail.xml $OUT/08d-detail.xml $OUT/08e-detail.xml"
+check_any "detail category" "CATEGORY" $DETAIL_XMLS
 check_any "detail tags" "TAGS &amp; FOLDERS" $DETAIL_XMLS
 check_any "detail protection" "PROTECTION" $DETAIL_XMLS
 check_any "detail tray tools" "TEXT TOOLS" $DETAIL_XMLS
@@ -671,11 +675,14 @@ dump_ui 15-code-detail
 check "sensitive detail header" "SENSITIVE CLIP" "$OUT/15-code-detail.xml"
 check "sensitive reveal button" "REVEAL CONTENT" "$OUT/15-code-detail.xml"
 check_not "sensitive text hidden in detail" "482913" "$OUT/15-code-detail.xml"
+check_not "masked edit card hidden" "EDIT TEXT" "$OUT/15-code-detail.xml"
+check_not "masked text tools hidden" "TEXT TOOLS" "$OUT/15-code-detail.xml"
 check "sensitive rank S" "RANK S" "$OUT/15-code-detail.xml"
 tap_text "REVEAL CONTENT" exact || true
 sleep 2
 dump_ui 16-revealed
 check "revealed shows code" "482913" "$OUT/16-revealed.xml"
+check "revealed shows edit card" "EDIT TEXT" "$OUT/16-revealed.xml"
 check "hide button after reveal" "HIDE CONTENT" "$OUT/16-revealed.xml"
 scroll_down
 sleep 1
@@ -718,7 +725,7 @@ sleep 1
 dump_ui 20b-upper-top
 check "text tool upper works" "BUY MILK AND BREAD" "$OUT/20b-upper-top.xml"
 check "word count shown" "WORDS: 4" "$OUT/20-upper.xml"
-tap_text "SQUASH" exact || true
+tap_scroll "SQUASH" 8 || true
 wait_dump 20c-squash "Formatting stripped" 5
 check "text tool squash" "Formatting stripped" "$OUT/20c-squash.xml"
 scroll_top
@@ -727,7 +734,12 @@ tap_scroll "QR CODE" 3 || true
 sleep 2
 dump_ui 21-qr
 check "qr dialog title" "QR CODE · scan to open" "$OUT/21-qr.xml"
-check "qr offline note" "Made offline on this phone" "$OUT/21-qr.xml"
+scroll_down
+sleep 1
+dump_ui 21b-qr
+check_any "qr offline note" "Made offline on this phone" "$OUT/21-qr.xml" "$OUT/21b-qr.xml"
+scroll_top
+sleep 1
 tap_scroll "CLOSE" 4 || true
 sleep 1
 tap_text "← BACK" exact || true
@@ -797,7 +809,13 @@ tap_text "My Link" exact || true
 sleep 2
 scroll_top
 sleep 1
-cy=$(text_y "Codes" | tr -d '\r' | tail -1)
+cy=""
+for _k in 1 2 3 4 5 6; do
+  cy=$(text_y "Codes" | tr -d '\r' | tail -1)
+  if [ -n "$cy" ]; then break; fi
+  scroll_down
+  sleep 1
+done
 for _k in 1 2 3 4; do
   if [ "$(row_visible "School" | tr -d '\r' | tail -1)" = "yes" ]; then break; fi
   if [ -n "$cy" ]; then adb shell input swipe $((W * 86 / 100)) "$cy" $((W * 14 / 100)) "$cy" 320 || true; sleep 1; fi
@@ -1025,7 +1043,7 @@ check_any "more appearance section" "APPEARANCE" $MORE_XMLS
 check_any "more text size setting" "TEXT SIZE" $MORE_XMLS
 check_any "more compact cards switch" "Compact cards" $MORE_XMLS
 check_any "more image quality setting" "IMAGE QUALITY" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.5" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.6" $MORE_XMLS
 
 # stats screen
 scroll_top

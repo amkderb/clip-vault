@@ -157,9 +157,9 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
             // actions
             KCard {
                 Row(Modifier.fillMaxWidth()) {
-                    PButton("COPY", modifier = Modifier.weight(1f)) { store.copyClip(clip.id) }
+                    PButton("COPY", modifier = Modifier.weight(1f)) { if (clip.isMaskedNow() && !revealed) store.lastMsg = "Reveal the clip first" else store.copyClip(clip.id) }
                     Spacer(Modifier.width(8.dp))
-                    PGhostButton("SHARE", modifier = Modifier.weight(1f)) { shareClip(ctx, store, clip) }
+                    PGhostButton("SHARE", modifier = Modifier.weight(1f)) { if (clip.isMaskedNow() && !revealed) store.lastMsg = "Reveal the clip first" else shareClip(ctx, store, clip) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -239,7 +239,9 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
                     PGhostButton("QR CODE", modifier = Modifier.weight(1f), fg = C.Mint) {
-                        if (clip.text.isNotBlank()) {
+                        if (clip.isMaskedNow() && !revealed) {
+                            store.lastMsg = "Reveal the clip first"
+                        } else if (clip.text.isNotBlank()) {
                             qrBitmap = QrUtil.make(clip.text)
                             if (qrBitmap != null) store.awardEgg("first_qr") else store.lastMsg = "Couldn't make a QR code"
                         } else {
@@ -251,8 +253,12 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 PGhostButton("EXPORT .TXT", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
-                    val p = store.exportClipTxt(clip.id)
-                    if (p == null) store.lastMsg = "Couldn't export the clip" else shareFile(ctx, store, p, "text/plain", "Share clip file")
+                    if (clip.isMaskedNow() && !revealed) {
+                        store.lastMsg = "Reveal the clip first"
+                    } else {
+                        val p = store.exportClipTxt(clip.id)
+                        if (p == null) store.lastMsg = "Couldn't export the clip" else shareFile(ctx, store, p, "text/plain", "Share clip file")
+                    }
                 }
                 if (clip.imagePath != null) {
                     Spacer(Modifier.height(8.dp))
@@ -270,7 +276,8 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
 
-            // edit text in app
+            // edit text in app (hidden while a sensitive clip is still masked)
+            if (!(clip.isMaskedNow() && !revealed)) {
             KCard(accent = C.Mint) {
                 SectionTitle("EDIT TEXT", right = "IN-APP", color = C.Mint)
                 KField(editText, { editText = it }, "Clip text", "Edit clip text field", multiline = true)
@@ -282,6 +289,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Fix a typo or rewrite it - the clip keeps its name, tags and history.", color = C.Muted, fontSize = 11.sp)
+            }
             }
             Spacer(Modifier.height(10.dp))
 
@@ -405,7 +413,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
 
             // text tools
-            if (clip.imagePath == null) {
+            if (clip.imagePath == null && !(clip.isMaskedNow() && !revealed)) {
                 KCard(accent = C.Mint) {
                     SectionTitle("TEXT TOOLS", right = "WORDS: ${ClipUtil.wordCount(clip.text)}", color = C.Mint)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {

@@ -18,6 +18,11 @@ Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vau
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
 
+## Version 1.6
+- Fixed a leak: a sensitive (masked) clip no longer shows its raw text in the EDIT TEXT box before REVEAL; the EDIT TEXT card and the TEXT TOOLS card stay hidden while the clip is still masked
+- While a clip is masked, COPY, SHARE, QR CODE and EXPORT .TXT wait for REVEAL (they answer "Reveal the clip first"), so nothing shows or leaves the clip before you reveal it
+- Tap REVEAL CONTENT and the edit box, text tools and all actions come back straight away
+
 ## Version 1.5
 - Edit a clip's text inside the vault: EDIT TEXT card on the clip screen with SAVE TEXT and RESET, keeping the clip's name, tags, label and history
 - SQUASH text tool: strips line breaks and extra spaces, turning messy copied text into one clean line (alongside UPPER, lower, TRIM and NO LINE BREAKS)
