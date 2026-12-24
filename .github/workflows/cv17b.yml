@@ -1,0 +1,43 @@
+name: Apply 1.7b script
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/cv17b.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download patch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p upd
+          gh release download latest --pattern cv17b-upload.tar.gz --dir upd --clobber
+      - name: Apply script fixes
+        run: |
+          tar xzf upd/cv17b-upload.tar.gz -C .
+          bash -n scripts/gauntlet.sh
+          bash -n .github/gauntlet.sh
+          cmp scripts/gauntlet.sh .github/gauntlet.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/workflows/cv17b.yml
+          git add scripts/gauntlet.sh .github/gauntlet.sh
+          git commit -m "Clip Vault 1.7 gauntlet script fixes only (tile check, idle 5M tap, SNIPPETS ( tap, backup export order)"
+          git push origin HEAD:main
+      - name: Remove patch asset
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          aid=$(gh api repos/${{ github.repository }}/releases/tags/latest --jq '.assets[] | select(.name=="cv17b-upload.tar.gz") | .id' || true)
+          if [ -n "$aid" ]; then gh api -X DELETE repos/${{ github.repository }}/releases/assets/$aid || true; fi
