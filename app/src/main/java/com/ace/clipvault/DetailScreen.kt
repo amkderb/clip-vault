@@ -247,6 +247,11 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     PGhostButton("APPEND CLIPBOARD", modifier = Modifier.weight(1f)) { store.appendFromClipboard(clip.id) }
                 }
+                Spacer(Modifier.height(8.dp))
+                PGhostButton("EXPORT .TXT", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                    val p = store.exportClipTxt(clip.id)
+                    if (p == null) store.lastMsg = "Couldn't export the clip" else shareFile(ctx, store, p, "text/plain", "Share clip file")
+                }
                 if (clip.imagePath != null) {
                     Spacer(Modifier.height(8.dp))
                     PGhostButton("SCAN QR IN IMAGE", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
@@ -324,7 +329,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("Ranks: E Text · D Images · C Numbers · B Links · S Codes", color = C.Dim, fontSize = 10.sp)
+                Text("Ranks: E Text · D Images · C Numbers · B Links · A Contacts · S Codes", color = C.Dim, fontSize = 10.sp)
             }
             Spacer(Modifier.height(10.dp))
 

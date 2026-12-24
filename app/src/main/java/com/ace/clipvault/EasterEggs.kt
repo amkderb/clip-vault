@@ -150,7 +150,13 @@ object Eggs {
         Egg("label_1", "Colour Coder", "Put a colour label on a clip"),
         Egg("stats_open", "Number Cruncher", "Open the vault stats screen"),
         Egg("dupes_open", "Duplicate Hunter", "Open the duplicate finder"),
-        Egg("dupes_cleaned", "Tidy Vault", "Clean out a duplicate copy")
+        Egg("dupes_cleaned", "Tidy Vault", "Clean out a duplicate copy"),
+        Egg("trash_open", "Trash Diver", "Open the vault's trash"),
+        Egg("trash_undo", "Undo Master", "Bring a deleted clip back"),
+        Egg("bulk_tag", "Tag Storm", "Tag several clips at once"),
+        Egg("cat_color", "Painter", "Change a category's colour"),
+        Egg("date_custom", "Time Traveller", "Pick your own date range"),
+        Egg("streak_3", "Three-Day Flame", "Save clips three days in a row")
     )
 
     val funLines = listOf(

@@ -4,5 +4,7 @@
     <string name="accessibility_label">Clip Vault clipboard helper</string>
     <string name="tile_label">Save clipboard</string>
     <string name="quick_note_short">Quick note</string>
-    <string name="widget_desc">Pinned and latest clips</string>
+    <string name="widget_desc">Pinned and latest clips (resizable list)</string>
+    <string name="widget_small_label">Clip Vault mini</string>
+    <string name="widget_small_desc">One pinned or latest clip, big and copyable</string>
 </resources>

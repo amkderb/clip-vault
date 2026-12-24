@@ -59,6 +59,7 @@ sealed interface Route {
     data object EggsLog : Route
     data object Stats : Route
     data object Duplicates : Route
+    data object Trash : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -105,6 +106,14 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
                     if (!text.isNullOrBlank()) store.pendingText = text
+                }
+                intent.action = null
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val type = intent.type ?: ""
+                if (type.startsWith("image/")) {
+                    val uris = intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                    if (uris != null && uris.isNotEmpty()) store.pendingImageUris = uris
                 }
                 intent.action = null
             }
@@ -206,7 +215,7 @@ fun Shell(store: ClipStore, resumeTick: Int) {
     LaunchedEffect(store.lastMsg) {
         val m = store.lastMsg
         if (m.isNotEmpty()) {
-            delay(4200)
+            delay(6500)
             if (store.lastMsg == m) store.lastMsg = ""
         }
     }
@@ -220,7 +229,7 @@ fun Shell(store: ClipStore, resumeTick: Int) {
     }
 
     // Pending share / shortcut work, handled once unlocked
-    LaunchedEffect(resumeTick, store.unlocked, store.pendingText, store.pendingImageUri, store.pendingQuickNote, store.pendingCaptureNow, store.pendingOpenClipId) {
+    LaunchedEffect(resumeTick, store.unlocked, store.pendingText, store.pendingImageUri, store.pendingImageUris, store.pendingQuickNote, store.pendingCaptureNow, store.pendingOpenClipId) {
         if (!store.unlocked) return@LaunchedEffect
         val openId = store.pendingOpenClipId
         if (openId != null) {
@@ -239,6 +248,15 @@ fun Shell(store: ClipStore, resumeTick: Int) {
             val c = store.captureFromShareUri(uri)
             if (c != null) store.lastMsg = "[QUEST: NEW CLIP SAVED]"
         }
+        val uris = store.pendingImageUris
+        if (uris.isNotEmpty()) {
+            store.pendingImageUris = emptyList()
+            var saved = 0
+            for (u in uris) {
+                if (store.captureFromShareUri(u) != null) saved += 1
+            }
+            if (saved > 0) store.lastMsg = "[QUEST: $saved IMAGE(S) SAVED]"
+        }
         if (store.pendingQuickNote) {
             store.pendingQuickNote = false
             stack = stack + Route.QuickNote
@@ -255,7 +273,7 @@ fun Shell(store: ClipStore, resumeTick: Int) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (current == null) {
                     when (tab) {
-                        0 -> ClipListScreen(store, onOpen = { push(Route.Detail(it)) }, onQuickNote = { push(Route.QuickNote) })
+                        0 -> ClipListScreen(store, onOpen = { push(Route.Detail(it)) }, onQuickNote = { push(Route.QuickNote) }, onBackup = { push(Route.Backup) })
                         1 -> CategoriesScreen(store)
                         2 -> ActivityScreen(store)
                         else -> MoreScreen(store) { push(it) }
@@ -270,6 +288,7 @@ fun Shell(store: ClipStore, resumeTick: Int) {
                         is Route.EggsLog -> EggsLogScreen(store, onBack = { pop() })
                         is Route.Stats -> StatsScreen(store, onBack = { pop() })
                         is Route.Duplicates -> DuplicatesScreen(store, onBack = { pop() })
+                        is Route.Trash -> TrashScreen(store, onBack = { pop() })
                         else -> {}
                     }
                 }
@@ -277,10 +296,29 @@ fun Shell(store: ClipStore, resumeTick: Int) {
             if (stack.isEmpty()) BottomNav(tab) { tab = it }
         }
 
+        // undo bar (12 s)
+        if (store.undoIds.isNotEmpty()) {
+            LaunchedEffect(store.undoSeq) {
+                delay(12000)
+                store.clearUndo()
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = if (stack.isEmpty()) 80.dp else 14.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(C.Card2)
+                    .border(1.dp, C.Gold, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Clip moved to trash", color = C.Text, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
+                    SmallBtn("UNDO", C.Gold) { store.undoLastDelete() }
+                }
+            }
+        }
+
         // toast banner
         AnimatedVisibility(
             visible = store.lastMsg.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = 86.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = if (store.undoIds.isNotEmpty()) 128.dp else 86.dp),
             enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 2 },
             exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { it / 2 }
         ) {

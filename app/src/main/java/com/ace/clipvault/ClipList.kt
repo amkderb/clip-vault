@@ -64,17 +64,34 @@ private val QUERY_EGGS = mapOf(
     "arise" to "q_arise", "shadow" to "q_shadow", "goal" to "q_goal", "pingpong" to "q_pingpong",
     "monarch" to "q_monarch", "striker" to "q_striker"
 )
-private val DATE_LABELS = listOf("ANY", "TODAY", "7 DAYS", "30 DAYS")
+private val DATE_LABELS = listOf("ANY", "TODAY", "7 DAYS", "30 DAYS", "CUSTOM")
+
+fun pickDate(ctx: android.content.Context, initial: Long?, onPick: (Long) -> Unit) {
+    try {
+        val cal = java.util.Calendar.getInstance()
+        if (initial != null) cal.timeInMillis = initial
+        val dlg = android.app.DatePickerDialog(ctx, { _, y, m, d ->
+            val c = java.util.Calendar.getInstance()
+            c.set(y, m, d, 0, 0, 0)
+            c.set(java.util.Calendar.MILLISECOND, 0)
+            onPick(c.timeInMillis)
+        }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH))
+        dlg.show()
+    } catch (_: Throwable) {
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -> Unit) {
+fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -> Unit, onBackup: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val rev = store.rev
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
     var dateFilter by remember { mutableStateOf(0) }
+    var dateFrom by remember { mutableStateOf<Long?>(null) }
+    var dateTo by remember { mutableStateOf<Long?>(null) }
     val seenFilters = remember { mutableSetOf<String>() }
     val titleBounce = remember { Animatable(1f) }
     val logoBounce = remember { Animatable(1f) }
@@ -83,6 +100,8 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
     var sel by remember { mutableStateOf(setOf<String>()) }
     var confirmBulkDel by remember { mutableStateOf(false) }
     var moveOpen by remember { mutableStateOf(false) }
+    var tagOpen by remember { mutableStateOf(false) }
+    var tagText by remember { mutableStateOf("") }
     var askHidden by remember { mutableStateOf(false) }
     var hiddenPin by remember { mutableStateOf("") }
     var hiddenErr by remember { mutableStateOf("") }
@@ -99,6 +118,7 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
             1 -> c.createdAt >= todayStart
             2 -> c.createdAt >= todayStart - 6 * 86400_000L
             3 -> c.createdAt >= todayStart - 29 * 86400_000L
+            4 -> (dateFrom == null || c.createdAt >= dateFrom!!) && (dateTo == null || c.createdAt <= dateTo!!)
             else -> true
         }
         if (!inDate) return@filter false
@@ -182,6 +202,8 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                         sel = emptySet()
                         confirmBulkDel = false
                         moveOpen = false
+                        tagOpen = false
+                        tagText = ""
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -202,6 +224,7 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                         }
                     }
                     PChip("MOVE", false, C.Cyan) { moveOpen = !moveOpen }
+                    PChip("TAG", false, C.Lime) { tagOpen = !tagOpen }
                     PChip("DELETE", false, C.Danger) { confirmBulkDel = true }
                 }
                 if (moveOpen) {
@@ -217,6 +240,18 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                         }
                     }
                 }
+                if (tagOpen) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("TAG SELECTED CLIPS", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(4.dp))
+                    KField(tagText, { tagText = it }, "Tag name", "Bulk tag field")
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        PButton("ADD TAG", modifier = Modifier.weight(1f)) { store.tagMany(sel.toList(), tagText, true) }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("REMOVE TAG", modifier = Modifier.weight(1f), fg = C.Danger) { store.tagMany(sel.toList(), tagText, false) }
+                    }
+                }
                 if (confirmBulkDel) {
                     Spacer(Modifier.height(8.dp))
                     Text("DELETE ${sel.size} CLIP(S)?", color = C.Danger, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -227,6 +262,8 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                             selMode = false
                             sel = emptySet()
                             confirmBulkDel = false
+                            tagOpen = false
+                            tagText = ""
                         }
                         Spacer(Modifier.width(8.dp))
                         PGhostButton("CANCEL", modifier = Modifier.weight(1f)) { confirmBulkDel = false }
@@ -260,6 +297,30 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
             }
             Spacer(Modifier.height(8.dp))
 
+            // Backup reminder (14 days)
+            if (store.backupReminderOn && store.clips.isNotEmpty()) {
+                val last = store.lastBackupAt
+                val ageDays = if (last <= 0L) -1L else (System.currentTimeMillis() - last) / 86400_000L
+                if (last <= 0L || ageDays >= 14L) {
+                    KCard(accent = C.Orange) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("BACKUP REMINDER", color = C.Orange, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    if (last <= 0L) "No encrypted backup yet - ${store.clips.size} clip(s) in the vault"
+                                    else "Last backup ${ageDays} day(s) ago - time for a fresh one",
+                                    color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            SmallBtn("BACKUP", C.Orange) { onBackup() }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
             // Search + clear
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KField(query, { v ->
@@ -281,7 +342,7 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
             Spacer(Modifier.height(6.dp))
 
             // Recent searches
-            if (query.isBlank() && store.searchHistory.isNotEmpty()) {
+            if (query.isBlank() && (store.searchHistory.isNotEmpty() || store.lastClearedSearches.isNotEmpty())) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Text("RECENT", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(end = 8.dp))
                     for (h in store.searchHistory) {
@@ -290,7 +351,12 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                             store.addSearch(h)
                         }
                     }
-                    PChip("CLEAR RECENT", false, C.Danger) { store.clearSearchHistory() }
+                    if (store.searchHistory.isNotEmpty()) {
+                        PChip("CLEAR RECENT", false, C.Danger) { store.clearSearchHistory() }
+                    }
+                    if (store.searchHistory.isEmpty() && store.lastClearedSearches.isNotEmpty()) {
+                        PChip("UNDO CLEAR", false, C.Gold) { store.restoreSearchHistory() }
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -325,6 +391,28 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                         seenFilters.add(name)
                         if (seenFilters.size >= 4) store.awardEgg("filter_4")
                     }
+                }
+            }
+            if (dateFilter == 4) {
+                Spacer(Modifier.height(2.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SmallBtn("FROM: " + (dateFrom?.let { ClipUtil.shortDate(it) } ?: "SET"), C.Cyan) {
+                        pickDate(ctx, dateFrom) { ts ->
+                            dateFrom = ts
+                            store.awardEgg("date_custom")
+                            store.lastMsg = "Date range: from " + ClipUtil.shortDate(ts)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    SmallBtn("TO: " + (dateTo?.let { ClipUtil.shortDate(it) } ?: "SET"), C.Cyan) {
+                        pickDate(ctx, dateTo) { ts ->
+                            dateTo = ts + 86_399_999L
+                            store.awardEgg("date_custom")
+                            store.lastMsg = "Date range: to " + ClipUtil.shortDate(ts)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    SmallBtn("RESET", C.Muted) { dateFrom = null; dateTo = null }
                 }
             }
             Spacer(Modifier.height(4.dp))

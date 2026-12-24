@@ -3,7 +3,7 @@
 Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vault for Android.
 
 - Auto-saves copied text, links, codes and images (foreground clipboard watcher + capture on open + optional accessibility helper + share-to-vault + Quick Settings tile + shake to save)
-- Auto categories with E->S ranks: Links, Codes & passwords, Images, Text & notes, Numbers & addresses, plus custom colour categories, tags and folders
+- Auto categories with E->S ranks: Links, Codes & passwords, Images, Text & notes, Numbers & addresses (with IBANs), Contacts (emails), plus custom colour categories, recolourable built-in categories, tags and folders
 - Favorites, pins, custom names, search, sort (newest / oldest / A-Z / most used), one-tap copy back, share, append, clean links, text tools, QR maker and QR scan, auto-delete timers, sensitive masking, hidden clips with a secret PIN, "Seen before" duplicates
 - Select mode (long-press a clip): select all, bulk favourite / pin / hide / move / share / delete, and MERGE two or more text clips into one
 - Clip reminders (1 hour, 3 hours, tomorrow 9:00) with a notification and COPY action; tap the reminder to open the clip
@@ -12,11 +12,28 @@ Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vau
 - Lock delay after leaving (instant / 15s / 30s / 1 min), PIN + fingerprint lock, recovery code shown once at setup
 - Image clips: thumbnails in the list, big preview in the clip with pinch-zoom and drag
 - Smart actions: clean/open link, dial, WhatsApp, SMS, email, open address in maps, QR maker, QR scan in images, append clipboard
-- Home-screen widget (with COPY PINNED), Quick Settings tile, static shortcuts, pinned clip in the notification shade, quick note from the notification
-- 139 hidden easter eggs with one daily hint and a log in settings
+- Home-screen widgets: the 3-clip list (with COPY PINNED) and a 1-clip mini, both resizable; Quick Settings tile, static shortcuts, pinned clip in the notification shade, quick note from the notification
+- 150 hidden easter eggs with one daily hint and a log in settings
 - No internet permission, no account, no Google Play, phone only
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
+
+## Version 1.3
+- Smart detection: emails land in a new Contacts category (rank A), IBANs land in Numbers instead of Codes
+- Share several images at once to Clip Vault (SEND_MULTIPLE), not only one
+- Date filter gains CUSTOM with FROM / TO date pickers and RESET; the filter uses the whole chosen day
+- Trash + undo: deleting a clip (one, many, or CLEAR ALL) moves it to Trash for 30 days, an UNDO bar stays for 12 seconds, and Settings > VAULT TOOLS > TRASH lists, restores or purges clips
+- Undo for recent searches: CLEAR RECENT keeps the list behind an UNDO CLEAR chip
+- Bulk tag editing in select mode: TAG opens a field, ADD TAG / REMOVE TAG on every selected clip
+- Per-category colour: COLOUR on any built-in or custom category card sets its colour (kept in settings)
+- Export a single clip as a .txt file and share it from the clip screen (EXPORT .TXT)
+- Backup reminder: a card on the clip list when there has been no encrypted backup for 14 days (or never), switchable in Settings
+- Stats: capture streak (current + best), active days, trash count
+- Hidden clips stay hidden: never on the home-screen widgets, never in plain CSV/TXT exports or the most-used line while the hidden PIN is locked
+- Accessibility helper onboarding: live "Accessibility helper: ON/OFF" status and a 4-step guide in Settings
+- Widget installs in two sizes: the resizable 3-clip list and the new 1-clip mini widget
+- 6 new hidden eggs (150 total)
+- Left out on purpose: offline OCR of copied images needs a large Google text-recognition library (bigger than the whole app), so it stays out for now
 
 ## Version 1.2
 - Recent searches: the last 8 searches show as chips under the search box; tap one to search again, CLEAR RECENT wipes them (also in Stats)

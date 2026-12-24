@@ -58,6 +58,7 @@ fun CategoriesScreen(store: ClipStore) {
     val ctx = LocalContext.current
     var newName by remember { mutableStateOf("") }
     var colorIdx by remember { mutableStateOf(0) }
+    var colourFor by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -106,6 +107,19 @@ fun CategoriesScreen(store: ClipStore) {
                             }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    SmallBtn("COLOUR", col) { colourFor = if (colourFor == name) null else name }
+                    if (colourFor == name) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                            for (i in C.ColorNames.indices) {
+                                PChip(C.ColorNames[i], false, C.byIdx(i)) {
+                                    store.setCatColor(name, i)
+                                    colourFor = null
+                                }
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -128,6 +142,19 @@ fun CategoriesScreen(store: ClipStore) {
                             }
                             Spacer(Modifier.width(4.dp))
                             SmallBtn("REMOVE", C.Danger) { store.removeCustomCat(cc.name) }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        SmallBtn("COLOUR", col) { colourFor = if (colourFor == cc.name) null else cc.name }
+                        if (colourFor == cc.name) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                                for (i in C.ColorNames.indices) {
+                                    PChip(C.ColorNames[i], false, C.byIdx(i)) {
+                                        store.setCatColor(cc.name, i)
+                                        colourFor = null
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -239,6 +266,7 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
             Spacer(Modifier.height(12.dp))
 
             SectionTitle("CAPTURE")
+            val a11yOn = isAccessibilityOn(ctx)
             KCard(accent = if (store.watchOn) C.Mint else C.Border) {
                 Text(
                     if (store.watchOn) "Clipboard watcher: ON" else "Clipboard watcher: OFF",
@@ -249,6 +277,15 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Android 10+ blocks apps from reading the clipboard in the background. So Clip Vault saves every copy when you open it, when you share to it, from the Quick Settings tile, and while its watcher or accessibility helper is allowed by your phone.",
+                    color = C.Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Accessibility helper: " + if (a11yOn) "ON" else "OFF",
+                    color = if (a11yOn) C.Mint else C.Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "1. Tap OPEN ACCESSIBILITY SETTINGS below. 2. Choose Installed apps, then Clip Vault. 3. Turn Clip Vault on and confirm. 4. Come back here - this line should read ON. The helper saves copies the moment they happen in other apps, even on Android 10+ where the watcher alone is limited.",
                     color = C.Muted, fontSize = 11.sp
                 )
                 Spacer(Modifier.height(8.dp))
@@ -298,12 +335,16 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                     PGhostButton("DUPLICATES", modifier = Modifier.weight(1f), fg = C.Gold) { onNav(Route.Duplicates) }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("Stats: totals, categories, most used clip and last backup. Duplicates: copies of the same clip you can clean up.", color = C.Muted, fontSize = 11.sp)
+                PGhostButton("TRASH (" + store.trash.size + ")", modifier = Modifier.fillMaxWidth(), fg = C.Orange) { onNav(Route.Trash) }
+                Spacer(Modifier.height(6.dp))
+                Text("Stats: totals, categories, streak, most used clip and last backup. Duplicates: copies of the same clip you can clean up. Trash: deleted clips wait here for 30 days.", color = C.Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
 
             SectionTitle("BACKUP & DATA")
             KCard {
+                SwitchRow("Backup reminder every 14 days", "Shows a reminder on the clip list when the last encrypted backup is 14 days old", store.backupReminderOn) { store.setBackupReminder(it) }
+                Spacer(Modifier.height(4.dp))
                 PGhostButton("ENCRYPTED BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { onNav(Route.Backup) }
                 Spacer(Modifier.height(8.dp))
                 if (!confirmClear) {
@@ -432,7 +473,7 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             KCard(accent = C.Cyan) {
                 SectionTitle("PLAIN EXPORT", color = C.Cyan)
-                Text("Unencrypted copies of every clip for spreadsheets or notes. Anyone who opens the file can read them.", color = C.Muted, fontSize = 11.sp)
+                Text("Unencrypted copies of your clips for spreadsheets or notes. Anyone who opens the file can read them. Hidden clips stay out while the hidden PIN is locked.", color = C.Muted, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth()) {
                     PButton("EXPORT CSV", modifier = Modifier.weight(1f)) {
@@ -718,7 +759,7 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
     val hidden = clips.count { it.hidden }
     val tagCount = clips.sumOf { it.tags.size }
     val uses = clips.sumOf { it.useCount }
-    val top = clips.maxByOrNull { it.useCount }
+    val top = clips.filter { !it.hidden || store.hiddenUnlocked }.maxByOrNull { it.useCount }
     val dups = store.duplicateGroups().sumOf { it.size - 1 }
     val oldest = clips.minByOrNull { it.createdAt }
     val newest = clips.maxByOrNull { it.createdAt }
@@ -749,6 +790,14 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                     StatTile("COPIES OUT", "$uses", C.Mint, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     StatTile("DUPLICATES", "$dups", C.Orange, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    StatTile("STREAK", "${store.currentStreak()}d", C.Lime, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("BEST STREAK", "${store.bestStreak()}d", C.Gold, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("TRASH", "${store.trash.size}", C.Orange, Modifier.weight(1f))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -785,6 +834,8 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                 StatLine("Oldest clip", oldest?.let { ClipUtil.fullDate(it.createdAt) } ?: "-")
                 StatLine("Last backup", if (store.lastBackupAt > 0) ClipUtil.fullDate(store.lastBackupAt) else "Never - export one in Encrypted Backup")
                 StatLine("Recent searches", "${store.searchHistory.size} saved")
+                StatLine("Active days", "${store.activeDays()} day(s) with captures")
+                StatLine("Current streak", "${store.currentStreak()} day(s), best ${store.bestStreak()}")
                 StatLine("Eggs found", "${store.eggsFound.size} / ${Eggs.total()}")
                 if (store.searchHistory.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
@@ -847,6 +898,48 @@ fun DuplicatesScreen(store: ClipStore, onBack: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TrashScreen(store: ClipStore, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { store.awardEgg("trash_open") }
+    val rev = store.rev
+    val list = store.trash.toList()
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("TRASH", onBack = onBack, right = "${list.size} ITEM(S)")
+        Text("Deleted clips wait here for 30 days. Restore one or empty the trash for good.", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (list.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VaultIcon(54)
+                Spacer(Modifier.height(8.dp))
+                Text("TRASH IS EMPTY", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Nothing waiting to come back", color = C.Muted, fontSize = 11.sp)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(list.size) { ti ->
+                    val e = list[ti]
+                    KCard(accent = C.Orange) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(e.clip.displayName(), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${e.clip.category} · deleted ${ClipUtil.timeAgo(e.deletedAt)}", color = C.Muted, fontSize = 10.sp)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            SmallBtn("RESTORE", C.Mint) { store.restoreTrashEntry(e.clip.id) }
+                            Spacer(Modifier.width(4.dp))
+                            SmallBtn("DELETE", C.Danger) { store.purgeTrashEntry(e.clip.id) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                item {
+                    PGhostButton("EMPTY TRASH", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.emptyTrash() }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
@@ -922,5 +1015,15 @@ fun shareCategoryClips(ctx: android.content.Context, store: ClipStore, list: Lis
         store.lastMsg = "Sharing ${texts.size} clip(s)"
     } catch (_: Throwable) {
         store.lastMsg = "Couldn't share"
+    }
+}
+
+
+fun isAccessibilityOn(ctx: android.content.Context): Boolean {
+    return try {
+        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        enabled.split(':').any { it.startsWith(ctx.packageName + "/", ignoreCase = true) }
+    } catch (_: Throwable) {
+        false
     }
 }

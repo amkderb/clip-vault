@@ -14,7 +14,9 @@ enum class ClipType(val label: String, val glyph: String, val colorIdx: Int, val
     IMAGE("Image", "\u25A3", 4, "Images"),
     TEXT("Text", "\u2261", 0, "Text"),
     NUMBER("Number", "\u2116", 3, "Numbers"),
-    ADDRESS("Address", "\u2302", 5, "Numbers")
+    ADDRESS("Address", "\u2302", 5, "Numbers"),
+    EMAIL("Email", "\u2709", 6, "Contacts"),
+    IBAN("IBAN", "\u25A4", 3, "Numbers")
 }
 
 data class Clip(
@@ -111,6 +113,8 @@ object ClipUtil {
     private val PHONE_RE = Regex("^\\+?[\\d\\s()\\-]{7,18}$")
     private val ADDRESS_RE = Regex("(?i).*\\b(street|st\\.|road|rd\\.|ave|avenue|building|floor|apt|giza|cairo|alexandria|lane|blvd)\\b.*")
     private val EMAIL_RE = Regex("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}")
+    private val EMAIL_ONLY_RE = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
+    private val IBAN_RE = Regex("^[A-Za-z]{2}\\d{2}[A-Za-z0-9]{10,30}$")
 
     fun firstEmail(text: String): String? = EMAIL_RE.find(text)?.value
 
@@ -141,6 +145,8 @@ object ClipUtil {
         val t = text.trim()
         if (t.isEmpty()) return ClipType.TEXT
         if (URL_RE.matches(t) || t.startsWith("http://") || t.startsWith("https://") || t.startsWith("www.")) return ClipType.LINK
+        if (EMAIL_ONLY_RE.matches(t)) return ClipType.EMAIL
+        if (IBAN_RE.matches(t.replace(" ", ""))) return ClipType.IBAN
         if (looksSensitive(t)) return ClipType.CODE
         if (PHONE_RE.matches(t) && t.any { it.isDigit() }) return ClipType.NUMBER
         if (ADDRESS_RE.matches(t) && t.any { it.isDigit() }) return ClipType.ADDRESS

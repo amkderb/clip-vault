@@ -37,6 +37,7 @@ import javax.crypto.spec.SecretKeySpec
 data class CustomCat(val name: String, val colorIdx: Int)
 data class LogEntry(val at: Long, val action: String, val title: String, val clipId: String)
 data class Reminder(val clipId: String, val at: Long)
+data class TrashEntry(val clip: Clip, val deletedAt: Long)
 
 class ClipStore private constructor(context: Context) {
     val app: Context = context.applicationContext
@@ -48,6 +49,9 @@ class ClipStore private constructor(context: Context) {
     val eggsFound = mutableStateMapOf<String, Long>()
     val reminders = mutableStateListOf<Reminder>()
     val searchHistory = mutableStateListOf<String>()
+    val trash = mutableStateListOf<TrashEntry>()
+    val lastClearedSearches = mutableStateListOf<String>()
+    val days = mutableMapOf<String, Int>()
 
     var unlocked by mutableStateOf(false)
     var hasVault by mutableStateOf(false)
@@ -78,6 +82,9 @@ class ClipStore private constructor(context: Context) {
     var themeIdx by mutableStateOf(0)
     var lockDelaySec by mutableStateOf(0)
     var lastBackupAt by mutableStateOf(0L)
+    var backupReminderOn by mutableStateOf(true)
+    var undoIds by mutableStateOf<List<String>>(emptyList())
+    var undoSeq by mutableStateOf(0)
 
     var lastSelfCopy: String = ""
     var lastSelfCopyAt: Long = 0L
@@ -89,6 +96,7 @@ class ClipStore private constructor(context: Context) {
     // transient pending work handed to the UI
     var pendingText by mutableStateOf<String?>(null)
     var pendingImageUri by mutableStateOf<Uri?>(null)
+    var pendingImageUris by mutableStateOf<List<Uri>>(emptyList())
     var pendingQuickNote by mutableStateOf(false)
     var pendingCaptureNow by mutableStateOf(false)
     var pendingOpenClipId by mutableStateOf<String?>(null)
@@ -144,6 +152,13 @@ class ClipStore private constructor(context: Context) {
                 themeIdx = st.optInt("theme", 0)
                 lockDelaySec = st.optInt("lockDelay", 0)
                 lastBackupAt = st.optLong("lastBackupAt", 0L)
+                backupReminderOn = st.optBoolean("backupReminderOn", true)
+                val ccMap = st.optJSONObject("catColors")
+                if (ccMap != null) {
+                    val m = mutableMapOf<String, Int>()
+                    for (k in ccMap.keys()) m[k] = ccMap.optInt(k, 0)
+                    CatColors.overrides = m
+                }
             }
             val rm = root.optJSONArray("reminders")
             if (rm != null) {
@@ -190,6 +205,26 @@ class ClipStore private constructor(context: Context) {
             if (cn != null) {
                 for (k in cn.keys()) counters[k] = cn.optInt(k)
             }
+            val dy = root.optJSONObject("days")
+            if (dy != null) {
+                for (k in dy.keys()) days[k] = dy.optInt(k, 0)
+            }
+            val tr = root.optJSONArray("trash")
+            if (tr != null) {
+                val cutoff = System.currentTimeMillis() - 30L * 86400_000L
+                for (i in 0 until tr.length()) {
+                    val o = tr.getJSONObject(i)
+                    val co = o.optJSONObject("clip") ?: continue
+                    val c = Clip.fromJson(co)
+                    val at = o.optLong("deletedAt", 0L)
+                    if (at < cutoff) {
+                        if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+                        continue
+                    }
+                    if (c.imagePath != null && !File(imageDir, c.imagePath!!).exists()) continue
+                    trash.add(TrashEntry(c, at))
+                }
+            }
             sweepExpired(silent = true)
         } catch (_: Throwable) {
         }
@@ -218,6 +253,10 @@ class ClipStore private constructor(context: Context) {
             st.put("theme", themeIdx)
             st.put("lockDelay", lockDelaySec)
             st.put("lastBackupAt", lastBackupAt)
+            st.put("backupReminderOn", backupReminderOn)
+            val ccMap = JSONObject()
+            for ((k, v) in CatColors.overrides) ccMap.put(k, v)
+            st.put("catColors", ccMap)
             root.put("settings", st)
             val rms = JSONArray()
             for (r in reminders) rms.put(JSONObject().put("clipId", r.clipId).put("at", r.at))
@@ -240,6 +279,12 @@ class ClipStore private constructor(context: Context) {
             val cn = JSONObject()
             for ((k, v) in counters) cn.put(k, v)
             root.put("counters", cn)
+            val dy = JSONObject()
+            for ((k, v) in days) dy.put(k, v)
+            root.put("days", dy)
+            val tr = JSONArray()
+            for (e in trash.take(50)) tr.put(JSONObject().put("clip", e.clip.toJson()).put("deletedAt", e.deletedAt))
+            root.put("trash", tr)
             val tmp = File(app.filesDir, "clips.json.tmp")
             tmp.writeText(root.toString())
             tmp.renameTo(file)
@@ -366,6 +411,7 @@ class ClipStore private constructor(context: Context) {
     }
 
     fun changeNotifyPinned(on: Boolean) { notifyPinned = on; save() }
+    fun setBackupReminder(on: Boolean) { backupReminderOn = on; save() }
     fun setFeedback(on: Boolean) { feedbackOn = on; save() }
     fun setShake(on: Boolean) {
         shakeOn = on; save(); WatcherCtl.sync(app)
@@ -455,6 +501,7 @@ class ClipStore private constructor(context: Context) {
         clips.add(0, c)
         freshId = c.id
         addLog("COPIED", c)
+        noteDay()
         save()
         feedback(false)
         awardEgg("first_clip")
@@ -518,6 +565,7 @@ class ClipStore private constructor(context: Context) {
         clips.add(0, c)
         freshId = c.id
         addLog("IMAGE COPIED", c)
+        noteDay()
         save()
         feedback(false)
         awardEgg("first_clip")
@@ -655,11 +703,13 @@ class ClipStore private constructor(context: Context) {
 
     fun deleteMany(ids: List<String>) {
         var n = 0
+        val moved = mutableListOf<String>()
         for (id in ids) {
             val c = find(id) ?: continue
-            if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
             clips.remove(c)
             if (freshId == id) freshId = null
+            moveToTrash(c)
+            moved.add(id)
             addLog("DELETED", c)
             if (reminders.any { it.clipId == id }) {
                 reminders.removeAll { it.clipId == id }
@@ -667,9 +717,10 @@ class ClipStore private constructor(context: Context) {
             }
             n++
         }
+        if (n > 0) setUndo(moved)
         save()
         awardEgg("first_delete")
-        lastMsg = "$n clip(s) deleted"
+        lastMsg = "$n clip(s) moved to trash"
     }
 
     fun mergeMany(orderedIds: List<String>): Clip? {
@@ -685,9 +736,9 @@ class ClipStore private constructor(context: Context) {
         keep.seenCount = maxOf(keep.seenCount, list.sumOf { it.seenCount })
         for (c in list) {
             if (c.id == keep.id) continue
-            if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
             clips.remove(c)
             if (freshId == c.id) freshId = null
+            moveToTrash(c)
             addLog("MERGED", c)
             if (reminders.any { it.clipId == c.id }) {
                 reminders.removeAll { it.clipId == c.id }
@@ -701,6 +752,124 @@ class ClipStore private constructor(context: Context) {
         return keep
     }
 
+    // ---------- trash & undo ----------
+
+    private fun moveToTrash(c: Clip) {
+        trash.add(0, TrashEntry(c, System.currentTimeMillis()))
+        while (trash.size > 50) {
+            val old = trash.removeAt(trash.size - 1)
+            if (old.clip.imagePath != null) try { File(imageDir, old.clip.imagePath!!).delete() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun setUndo(ids: List<String>) {
+        undoIds = ids
+        undoSeq += 1
+    }
+
+    fun clearUndo() {
+        undoIds = emptyList()
+    }
+
+    fun canUndo(): Boolean = undoIds.isNotEmpty()
+
+    fun undoLastDelete(): Boolean {
+        val ids = undoIds.toSet()
+        if (ids.isEmpty()) return false
+        val back = trash.filter { it.clip.id in ids }
+        for (e in back) {
+            trash.remove(e)
+            if (e.clip.imagePath != null && !File(imageDir, e.clip.imagePath!!).exists()) continue
+            clips.add(0, e.clip)
+        }
+        undoIds = emptyList()
+        if (back.isEmpty()) {
+            lastMsg = "Nothing to undo"
+            return false
+        }
+        save()
+        awardEgg("trash_undo")
+        lastMsg = "Clip restored"
+        return true
+    }
+
+    fun restoreTrashEntry(id: String): Boolean {
+        val e = trash.firstOrNull { it.clip.id == id } ?: return false
+        trash.remove(e)
+        if (e.clip.imagePath != null && !File(imageDir, e.clip.imagePath!!).exists()) {
+            save()
+            lastMsg = "That image file is gone"
+            return false
+        }
+        clips.add(0, e.clip)
+        addLog("RESTORED", e.clip)
+        save()
+        awardEgg("trash_undo")
+        lastMsg = "Clip restored"
+        return true
+    }
+
+    fun purgeTrashEntry(id: String) {
+        val e = trash.firstOrNull { it.clip.id == id } ?: return
+        if (e.clip.imagePath != null) try { File(imageDir, e.clip.imagePath!!).delete() } catch (_: Throwable) {}
+        trash.remove(e)
+        save()
+        lastMsg = "Deleted for good"
+    }
+
+    fun emptyTrash() {
+        for (e in trash) if (e.clip.imagePath != null) try { File(imageDir, e.clip.imagePath!!).delete() } catch (_: Throwable) {}
+        trash.clear()
+        undoIds = emptyList()
+        save()
+        lastMsg = "Trash emptied"
+    }
+
+    // ---------- streak days ----------
+
+    private fun dayKey(ts: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
+
+    private fun noteDay() {
+        val k = dayKey(System.currentTimeMillis())
+        days[k] = (days[k] ?: 0) + 1
+        if (currentStreak() >= 3) awardEgg("streak_3")
+    }
+
+    fun currentStreak(): Int {
+        var n = 0
+        val cal = Calendar.getInstance()
+        if ((days[dayKey(cal.timeInMillis)] ?: 0) == 0) cal.add(Calendar.DAY_OF_YEAR, -1)
+        while ((days[dayKey(cal.timeInMillis)] ?: 0) > 0) {
+            n += 1
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return n
+    }
+
+    fun bestStreak(): Int {
+        val keys = days.keys.sorted()
+        var best = 0
+        var run = 0
+        var prev: Calendar? = null
+        for (k in keys) {
+            val cal = Calendar.getInstance()
+            try {
+                val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(k) ?: continue
+                cal.time = d
+            } catch (_: Throwable) { continue }
+            if (prev != null) {
+                val p = prev.clone() as Calendar
+                p.add(Calendar.DAY_OF_YEAR, 1)
+                run = if (dayKey(p.timeInMillis) == k) run + 1 else 1
+            } else run = 1
+            if (run > best) best = run
+            prev = cal
+        }
+        return best
+    }
+
+    fun activeDays(): Int = days.size
+
     // ---------- search history, labels, duplicates ----------
 
     fun addSearch(q: String) {
@@ -709,14 +878,60 @@ class ClipStore private constructor(context: Context) {
         searchHistory.removeAll { it.equals(s, true) }
         searchHistory.add(0, s)
         while (searchHistory.size > 8) searchHistory.removeAt(searchHistory.size - 1)
+        lastClearedSearches.clear()
         save()
         awardEgg("search_history")
     }
 
     fun clearSearchHistory() {
+        lastClearedSearches.clear()
+        lastClearedSearches.addAll(searchHistory)
         searchHistory.clear()
         save()
         lastMsg = "Recent searches cleared"
+    }
+
+    fun restoreSearchHistory(): Boolean {
+        if (lastClearedSearches.isEmpty()) return false
+        searchHistory.clear()
+        searchHistory.addAll(lastClearedSearches.take(8))
+        lastClearedSearches.clear()
+        save()
+        lastMsg = "Recent searches restored"
+        return true
+    }
+
+    fun setCatColor(name: String, colorIdx: Int) {
+        val i = customCats.indexOfFirst { it.name == name }
+        if (i >= 0) customCats[i] = customCats[i].copy(colorIdx = colorIdx)
+        CatColors.overrides = CatColors.overrides + (name to colorIdx)
+        save()
+        awardEgg("cat_color")
+        lastMsg = "Category colour: " + C.ColorNames[((colorIdx % C.ColorNames.size) + C.ColorNames.size) % C.ColorNames.size]
+    }
+
+    fun tagMany(ids: List<String>, raw: String, add: Boolean) {
+        val t = raw.trim().trimStart('#')
+        if (t.isBlank()) { lastMsg = "Type a tag first"; return }
+        var n = 0
+        for (id in ids) {
+            val c = find(id) ?: continue
+            if (add) {
+                if (c.tags.none { it.equals(t, true) }) {
+                    c.tags = (c.tags + t).take(10)
+                    n += 1
+                }
+            } else {
+                val next = c.tags.filter { !it.equals(t, true) }
+                if (next.size != c.tags.size) {
+                    c.tags = next
+                    n += 1
+                }
+            }
+        }
+        save()
+        if (n > 0) awardEgg("bulk_tag")
+        lastMsg = if (add) "Tagged $n clip(s)" else "Removed tag from $n clip(s)"
     }
 
     fun labelName(i: Int): String = if (i <= 0) "NONE" else C.ColorNames[((i - 1) % C.ColorNames.size + C.ColorNames.size) % C.ColorNames.size]
@@ -750,12 +965,14 @@ class ClipStore private constructor(context: Context) {
 
     fun removeDuplicatesInGroup(keepId: String, ids: List<String>): Int {
         var n = 0
+        val moved = mutableListOf<String>()
         for (id in ids) {
             if (id == keepId) continue
             val c = find(id) ?: continue
-            if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
             clips.remove(c)
             if (freshId == id) freshId = null
+            moveToTrash(c)
+            moved.add(id)
             addLog("DUPLICATE REMOVED", c)
             if (reminders.any { it.clipId == id }) {
                 reminders.removeAll { it.clipId == id }
@@ -764,9 +981,10 @@ class ClipStore private constructor(context: Context) {
             n++
         }
         if (n > 0) {
+            setUndo(moved)
             save()
             awardEgg("dupes_cleaned")
-            lastMsg = "Removed $n duplicate(s)"
+            lastMsg = "Removed $n duplicate(s) - undo available"
         }
         return n
     }
@@ -778,6 +996,7 @@ class ClipStore private constructor(context: Context) {
             val sb = StringBuilder()
             sb.append("id,type,category,title,favorite,pinned,hidden,seen,uses,created,source,tags,text\n")
             for (c in clips) {
+                if (c.hidden && !hiddenUnlocked) continue
                 sb.append(ClipUtil.csv(c.id)).append(',')
                 sb.append(ClipUtil.csv(c.type.name)).append(',')
                 sb.append(ClipUtil.csv(c.category)).append(',')
@@ -806,6 +1025,7 @@ class ClipStore private constructor(context: Context) {
         return try {
             val sb = StringBuilder()
             for (c in clips) {
+                if (c.hidden && !hiddenUnlocked) continue
                 sb.append("== ").append(c.displayName()).append(" [").append(c.category).append("] ")
                 sb.append(SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(c.createdAt))).append(" ==\n")
                 sb.append(if (c.imagePath != null) "[image clip]" else c.text).append("\n\n")
@@ -813,6 +1033,19 @@ class ClipStore private constructor(context: Context) {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val f = File(exportDir, "clipvault-clips-$stamp.txt")
             f.writeText(sb.toString())
+            f.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun exportClipTxt(id: String): String? {
+        return try {
+            val c = find(id) ?: return null
+            val safe = c.displayName().replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(30).ifBlank { "clip" }
+            val f = File(exportDir, "clip-$safe.txt")
+            f.writeText(if (c.imagePath != null) "[image clip] " + c.text else c.text)
+            lastMsg = "Clip exported: " + f.name
             f.absolutePath
         } catch (_: Throwable) {
             null
@@ -972,29 +1205,32 @@ class ClipStore private constructor(context: Context) {
 
     fun deleteClip(id: String) {
         val c = find(id) ?: return
-        if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
         clips.remove(c)
         if (freshId == id) freshId = null
+        moveToTrash(c)
         addLog("DELETED", c)
         if (reminders.any { it.clipId == id }) {
             reminders.removeAll { it.clipId == id }
             Reminders.cancel(app, id)
         }
+        setUndo(listOf(c.id))
         save()
         awardEgg("first_delete")
-        lastMsg = "Clip deleted"
+        lastMsg = "Clip moved to trash"
     }
 
     fun clearAll() {
-        for (c in clips) if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+        val ids = clips.map { it.id }
+        for (c in clips.toList()) moveToTrash(c)
         for (r in reminders) Reminders.cancel(app, r.clipId)
         reminders.clear()
         clips.clear()
         freshId = null
+        setUndo(ids)
         addLog("CLEARED ALL", null)
         save()
         awardEgg("clear_all")
-        lastMsg = "All clips cleared"
+        lastMsg = "All clips moved to trash"
     }
 
     fun clearLog() {

@@ -96,13 +96,17 @@ object C {
 }
 
 object CatColors {
+    var overrides: Map<String, Int> = emptyMap()
+
     fun colorOf(name: String, custom: List<CustomCat>): Color {
+        overrides[name]?.let { return C.byIdx(it) }
         val builtin = when (name) {
             "Links" -> C.Blue
             "Codes" -> C.Gold
             "Images" -> C.Violet
             "Text" -> C.Cyan
             "Numbers" -> C.Emerald
+            "Contacts" -> C.Pink
             else -> null
         }
         if (builtin != null) return builtin
@@ -116,6 +120,7 @@ object CatColors {
             "Images" -> "D"
             "Numbers" -> "C"
             "Links" -> "B"
+            "Contacts" -> "A"
             "Codes" -> "S"
             else -> {
                 val c = custom.firstOrNull { it.name == name }
@@ -131,7 +136,8 @@ val BUILTIN_CATS = listOf(
     "Codes" to "CODES",
     "Images" to "IMAGES",
     "Text" to "TEXT",
-    "Numbers" to "NUMBERS"
+    "Numbers" to "NUMBERS",
+    "Contacts" to "CONTACTS"
 )
 
 fun builtinLabel(name: String): String = BUILTIN_CATS.firstOrNull { it.first == name }?.second ?: name.uppercase()
@@ -142,5 +148,6 @@ fun builtinFull(name: String): String = when (name) {
     "Images" -> "Images"
     "Text" -> "Text & notes"
     "Numbers" -> "Numbers & addresses"
+    "Contacts" -> "Emails & contacts"
     else -> name
 }
