@@ -471,7 +471,7 @@ class ClipStore private constructor(context: Context) {
         lastMsg = "Text size: " + when (textScaleIdx) { 0 -> "SMALL"; 2 -> "LARGE"; else -> "NORMAL" }
     }
 
-    fun setCompactCards(on: Boolean) {
+    fun setCompactOn(on: Boolean) {
         compactCards = on
         save()
         if (on) awardEgg("compact_on")

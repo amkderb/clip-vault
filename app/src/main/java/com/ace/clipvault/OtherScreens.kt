@@ -343,7 +343,7 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                     PChip("LARGE", store.textScaleIdx == 2, C.Gold) { store.setTextScale(2) }
                 }
                 Spacer(Modifier.height(8.dp))
-                SwitchRow("Compact cards", "One-line clip cards with no preview text - more clips on screen", store.compactCards) { store.setCompactCards(it) }
+                SwitchRow("Compact cards", "One-line clip cards with no preview text - more clips on screen", store.compactCards) { store.setCompactOn(it) }
             }
             Spacer(Modifier.height(12.dp))
 
