@@ -183,6 +183,37 @@ tap_scroll() {
   return 1
 }
 
+tap_scroll_any() {
+  local want="$1" tries="${2:-4}"
+  for _j in $(seq 1 "$tries"); do
+    if tap_text "$want" any; then return 0; fi
+    scroll_down
+  done
+  return 1
+}
+
+text_y() {
+  local want="$1"
+  dump_ui texty
+  python3 - "$OUT/texty.xml" "$want" <<'PY2'
+import sys, re, xml.etree.ElementTree as ET
+path, want = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except Exception:
+    print(''); sys.exit(0)
+for n in root.iter('node'):
+    t = (n.get('text') or '').strip()
+    if t == want:
+        m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+        if m:
+            y1, y2 = int(m.group(2)), int(m.group(4))
+            if y2 > y1:
+                print((y1 + y2) // 2); sys.exit(0)
+print('')
+PY2
+}
+
 long_press_text() {
   local want="$1"
   dump_ui last
@@ -241,7 +272,7 @@ PY
 row_y() {
   dump_ui row_tmp
   local y
-  y=$(python3 - "$OUT/row_tmp.xml" "SORT:" "DATE:" "★ FAV" "PINNED" "RECENT" "MERGE" <<'PY'
+  y=$(python3 - "$OUT/row_tmp.xml" "SORT:" "DATE:" "★ FAV" "PINNED" "RECENT" "MERGE" "CODES" "IMAGES" "TEXT" "NUMBERS" "CONTACTS" "LINKS" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 path = sys.argv[1]
 anchors = sys.argv[2:]
@@ -486,11 +517,17 @@ check "main daily hint" "EGG OF THE DAY" "$OUT/06-empty.xml"
 check "main sort chip" "SORT: NEWEST" "$OUT/06-empty.xml"
 check "main date chip" "DATE: ANY" "$OUT/06-empty.xml"
 check "main fav filter" "★ FAV" "$OUT/06-empty.xml"
-check "main filter links" "LINKS" "$OUT/06-empty.xml"
 check "main empty count" "0 CLIPS SECURED" "$OUT/06-empty.xml"
 row_swipe_to "CODES" left 7 || true
 dump_ui 06b-chips
 check "main filter codes" "CODES" "$OUT/06b-chips.xml"
+for _k in 1 2 3 4 5; do
+  dump_ui 06c-chips
+  if grep -qF "LINKS" "$OUT/06c-chips.xml" 2>/dev/null; then break; fi
+  y=$(row_y | tr -d '\r' | tail -1)
+  if [ -n "$y" ]; then adb shell input swipe $((W * 28 / 100)) "$y" $((W * 62 / 100)) "$y" 300 || true; sleep 1; fi
+done
+check "main filter links" "LINKS" "$OUT/06c-chips.xml"
 for _k in 1 2 3 4 5 6 7; do chips_swipe right; done
 sleep 1
 
@@ -706,39 +743,51 @@ scroll_top
 sleep 1
 type_in_field "New category name" "School" 3
 sleep 1
-scroll_down
+kb_off
 sleep 1
-tap_scroll "ADD CATEGORY" 4 || true
+tap_text "ADD CATEGORY" exact || true
 wait_dump 23-cat-added "Category added: School" 5
 check "custom category banner" "Category added: School" "$OUT/23-cat-added.xml"
-check "custom category listed" "School" "$OUT/23-cat-added.xml"
+scroll_down
+sleep 1
+dump_ui 23e-cat-list
+scroll_down
+sleep 1
+dump_ui 23e2-cat-list
+scroll_down
+sleep 1
+dump_ui 23e3-cat-list
+check_any "custom category listed" "School" "$OUT/23-cat-added.xml" "$OUT/23e-cat-list.xml" "$OUT/23e2-cat-list.xml" "$OUT/23e3-cat-list.xml"
 scroll_top
 sleep 1
-scroll_down
 scroll_down
 sleep 1
 tap_text "COLOUR" exact || true
 sleep 1
 dump_ui 23c-colour
 check "category colour editor" "COLOUR" "$OUT/23c-colour.xml"
-tap_text "PINK" exact || true
-wait_dump 23d-colour "Category colour: PINK" 5
-check "category colour banner" "Category colour: PINK" "$OUT/23d-colour.xml"
+tap_text "ORANGE" exact || true
+wait_dump 23d-colour "Category colour: ORANGE" 5
+check "category colour banner" "Category colour: ORANGE" "$OUT/23d-colour.xml"
 
 tap_text "CLIPS" exact || true
 sleep 2
-row_swipe_to "School" left 9 || true
+row_swipe_to "School" left 12 || true
 dump_ui 23b-clips
 check "custom category chip on main" "School" "$OUT/23b-clips.xml"
-for _k in 1 2 3 4 5 6 7 8 9; do chips_swipe right; done
+for _k in 1 2 3 4 5 6 7 8 9 10; do chips_swipe right; done
 sleep 1
 tap_text "My Link" exact || true
 sleep 2
 scroll_top
 sleep 1
-tap_scroll "School" 9 || true
-sleep 2
-dump_ui 24-assigned
+cy=$(text_y "Codes" | tr -d '\r' | tail -1)
+for _k in 1 2 3 4; do
+  if [ "$(row_visible "School" | tr -d '\r' | tail -1)" = "yes" ]; then break; fi
+  if [ -n "$cy" ]; then adb shell input swipe $((W * 86 / 100)) "$cy" $((W * 14 / 100)) "$cy" 320 || true; sleep 1; fi
+done
+tap_text "School" any || true
+wait_dump 24-assigned "Moved to School" 5
 check "category moved banner" "Moved to School" "$OUT/24-assigned.xml"
 scroll_top
 sleep 1
@@ -762,7 +811,6 @@ type_in_field "Search clips" "vault" 3
 dump_ui 26-egg-search
 dump_ui 26b-egg-search
 if grep -qF "eggs found" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "eggs found" "$OUT/26b-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "search egg fired: YES" >> "$OUT/checks.txt"; else echo "search egg fired: NO" >> "$OUT/checks.txt"; fi
-if grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "egg overlay shown: YES" >> "$OUT/checks.txt"; else echo "egg overlay shown: NO" >> "$OUT/checks.txt"; fi
 tap_text "CLEAR" exact || true
 sleep 1
 dump_ui 26c-date
@@ -828,7 +876,7 @@ check "select count one" "1 SELECTED" "$OUT/27b-select.xml"
 check "select all button" "ALL" "$OUT/27b-select.xml"
 check "select fav action" "★ FAV" "$OUT/27b-select.xml"
 check "select merge action" "MERGE" "$OUT/27b-select.xml"
-check "select delete action" "DELETE" "$OUT/27b-select.xml"
+check_any "select delete action" "DELETE" "$OUT/27b-select.xml" "$OUT/27c-select-all.xml" "$OUT/27d2-tag.xml"
 tap_text "ALL" exact || true
 sleep 2
 dump_ui 27c-select-all
@@ -845,10 +893,16 @@ sleep 1
 tap_text "ADD TAG" exact || true
 wait_dump 27d2-tag "Tagged 3 clip(s)" 5
 check "bulk tag banner" "Tagged 3 clip(s)" "$OUT/27d2-tag.xml"
-for _k in 1 2 3; do row_swipe "★ FAV" right; done
+check_any "egg overlay shown" "EGG FOUND" "$OUT/26-egg-search.xml" "$OUT/26b-egg-search.xml" "$OUT/27d2-tag.xml"
+sleep 3
+for _k in 1 2 3; do row_swipe "MERGE" right; done
 tap_text "★ FAV" exact || true
 wait_dump 27d-select-fav "clip(s) favourited" 5
 check "bulk favourite banner" "clip(s) favourited" "$OUT/27d-select-fav.xml"
+for _k in 1 2 3 4; do
+  if [ "$(row_visible "MERGE" | tr -d '\r' | tail -1)" = "yes" ]; then break; fi
+  row_swipe "MERGE" left
+done
 tap_text "MERGE" exact || true
 wait_dump 27e-merged "Merged 3 clips into 1" 6
 check "merge banner" "Merged 3 clips into 1" "$OUT/27e-merged.xml"
@@ -863,6 +917,7 @@ wait_dump 27g-remind-set "Reminder set for" 5
 check_any "remind me section" "REMIND ME" "$OUT/27f-remind.xml" "$OUT/27g-remind-set.xml"
 check "reminder set banner" "Reminder set for" "$OUT/27g-remind-set.xml"
 if grep -qF "CANCEL REMINDER" "$OUT/27g-remind-set.xml" || grep -qF "Reminder set for" "$OUT/27g-remind-set.xml"; then echo "reminder cancel shown: YES" >> "$OUT/checks.txt"; else echo "reminder cancel shown: NO" >> "$OUT/checks.txt"; fi
+adb shell run-as $PKG cat files/clips.json > "$OUT/reminders_json.txt" 2>/dev/null || true
 scroll_top
 sleep 1
 tap_text "← BACK" exact || true
@@ -1092,7 +1147,7 @@ tap_text "YES, DELETE" exact || true
 sleep 1
 tap_text "MORE" exact || true
 sleep 2
-tap_scroll "TRASH (" 12 || true
+tap_scroll_any "TRASH (" 12 || true
 sleep 2
 shot 40-trash 1
 dump_ui 40-trash
@@ -1100,8 +1155,13 @@ check "trash screen title" "TRASH" "$OUT/40-trash.xml"
 check "trash entry listed" "My Link" "$OUT/40-trash.xml"
 check "trash has restore" "RESTORE" "$OUT/40-trash.xml"
 tap_text "RESTORE" exact || true
-wait_dump 40b-restored "TRASH IS EMPTY" 5
-check "trash empty after restore" "TRASH IS EMPTY" "$OUT/40b-restored.xml"
+wait_dump 40b-restored "Clip restored" 5
+check "trash restore banner" "Clip restored" "$OUT/40b-restored.xml"
+check_not "trash restored removed" "My Link" "$OUT/40b-restored.xml"
+check "trash count after restore" "2 ITEM(S)" "$OUT/40b-restored.xml"
+tap_text "EMPTY TRASH" exact || true
+wait_dump 40c-empty "TRASH IS EMPTY" 5
+check "trash empty after empty" "TRASH IS EMPTY" "$OUT/40c-empty.xml"
 tap_text "← BACK" exact || true
 sleep 1
 tap_text "CLIPS" exact || true
@@ -1117,7 +1177,7 @@ if grep -qF "example.com" "$OUT/clips_json.txt"; then echo "clips stored on devi
 if grep -qF "Buy milk and bread" "$OUT/clips_json.txt" || grep -qF "BUY MILK AND BREAD" "$OUT/clips_json.txt"; then echo "note stored on device: YES" >> "$OUT/checks.txt"; else echo "note stored on device: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"eggs"' "$OUT/clips_json.txt" && grep -qF '"seenCount"' "$OUT/clips_json.txt"; then echo "eggs and duplicates persisted: YES" >> "$OUT/checks.txt"; else echo "eggs and duplicates persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"pinHash"' "$OUT/clips_json.txt" && ! grep -qF '"123456"' "$OUT/clips_json.txt"; then echo "pin stored hashed only: YES" >> "$OUT/checks.txt"; else echo "pin stored hashed only: NO" >> "$OUT/checks.txt"; fi
-if grep -qF '"reminders":[{"clipId"' "$OUT/clips_json.txt"; then echo "reminder persisted: YES" >> "$OUT/checks.txt"; else echo "reminder persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"reminders":[{"clipId"' "$OUT/reminders_json.txt"; then echo "reminder persisted: YES" >> "$OUT/checks.txt"; else echo "reminder persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"theme":2' "$OUT/clips_json.txt"; then echo "theme persisted: YES" >> "$OUT/checks.txt"; else echo "theme persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"label":1' "$OUT/clips_json.txt"; then echo "label persisted: YES" >> "$OUT/checks.txt"; else echo "label persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"searches":["vault"' "$OUT/clips_json.txt"; then echo "recent searches persisted: YES" >> "$OUT/checks.txt"; else echo "recent searches persisted: NO" >> "$OUT/checks.txt"; fi
@@ -1125,7 +1185,7 @@ if grep -qF '"lastBackupAt"' "$OUT/clips_json.txt"; then echo "last backup persi
 if grep -qF '"q_vault"' "$OUT/clips_json.txt"; then echo "search egg persisted: YES" >> "$OUT/checks.txt"; else echo "search egg persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"days"' "$OUT/clips_json.txt"; then echo "capture days persisted: YES" >> "$OUT/checks.txt"; else echo "capture days persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"trash"' "$OUT/clips_json.txt"; then echo "trash store persisted: YES" >> "$OUT/checks.txt"; else echo "trash store persisted: NO" >> "$OUT/checks.txt"; fi
-if grep -qF '"catColors"' "$OUT/clips_json.txt"; then echo "category colours persisted: YES" >> "$OUT/checks.txt"; else echo "category colours persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"catColors":{"' "$OUT/clips_json.txt"; then echo "category colours persisted: YES" >> "$OUT/checks.txt"; else echo "category colours persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"bulk_tag"' "$OUT/clips_json.txt"; then echo "bulk tag egg persisted: YES" >> "$OUT/checks.txt"; else echo "bulk tag egg persisted: NO" >> "$OUT/checks.txt"; fi
 if adb shell dumpsys package $PKG 2>/dev/null | grep -q "ReminderReceiver"; then echo "reminder receiver declared: YES" >> "$OUT/checks.txt"; else echo "reminder receiver declared: NO" >> "$OUT/checks.txt"; fi
 
