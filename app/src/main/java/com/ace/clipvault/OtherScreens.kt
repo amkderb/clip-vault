@@ -50,6 +50,8 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -369,6 +371,12 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                     PGhostButton("DUPLICATES", modifier = Modifier.weight(1f), fg = C.Gold) { onNav(Route.Duplicates) }
                 }
                 Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PGhostButton("TIMELINE", modifier = Modifier.weight(1f), fg = C.Mint) { onNav(Route.Timeline) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("AUTO-TAG", modifier = Modifier.weight(1f), fg = C.Lime) { onNav(Route.AutoTag) }
+                }
+                Spacer(Modifier.height(6.dp))
                 PGhostButton("TRASH (" + store.trash.size + ")", modifier = Modifier.fillMaxWidth(), fg = C.Orange) { onNav(Route.Trash) }
                 Spacer(Modifier.height(6.dp))
                 Text("Stats: totals, categories, streak, most used clip and last backup. Duplicates: copies of the same clip you can clean up. Trash: deleted clips wait here for 30 days.", color = C.Muted, fontSize = 11.sp)
@@ -377,8 +385,16 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
 
             SectionTitle("BACKUP & DATA")
             KCard {
-                SwitchRow("Backup reminder every 14 days", "Shows a reminder on the clip list when the last encrypted backup is 14 days old", store.backupReminderOn) { store.setBackupReminder(it) }
+                SwitchRow("Backup reminder", "Shows a reminder on the clip list when the last encrypted backup is older than the interval below", store.backupReminderOn) { store.setBackupReminder(it) }
                 Spacer(Modifier.height(4.dp))
+                Text("REMIND EVERY", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("7 DAYS", store.backupDays == 7, C.Gold) { store.setBackupDays(7) }
+                    PChip("14 DAYS", store.backupDays == 14, C.Gold) { store.setBackupDays(14) }
+                    PChip("30 DAYS", store.backupDays == 30, C.Gold) { store.setBackupDays(30) }
+                }
+                Spacer(Modifier.height(8.dp))
                 PGhostButton("ENCRYPTED BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { onNav(Route.Backup) }
                 Spacer(Modifier.height(8.dp))
                 if (!confirmClear) {
@@ -891,6 +907,41 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Lime) {
+                val kf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val lf = java.text.SimpleDateFormat("EEEEE", Locale.US)
+                val counts = ArrayList<Int>()
+                val labels = ArrayList<String>()
+                var weekTotal = 0
+                for (i in 6 downTo 0) {
+                    val c2 = java.util.Calendar.getInstance()
+                    c2.add(java.util.Calendar.DAY_OF_YEAR, -i)
+                    val k = kf.format(Date(c2.timeInMillis))
+                    val n = store.days[k] ?: 0
+                    counts.add(n)
+                    labels.add(lf.format(Date(c2.timeInMillis)).uppercase(Locale.US))
+                    weekTotal += n
+                }
+                val maxN = (counts.maxOrNull() ?: 1).coerceAtLeast(1)
+                SectionTitle("LAST 7 DAYS", right = "AVG " + "%.1f".format(Locale.US, weekTotal / 7f) + " / DAY", color = C.Lime)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    for (i in 0 until 7) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (counts[i] > 0) "${counts[i]}" else "", color = C.Lime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(2.dp))
+                            Box(
+                                Modifier.width(18.dp).height((8 + counts[i] * 52 / maxN).coerceAtMost(60).dp)
+                                    .clip(RoundedCornerShape(2.dp)).background(if (counts[i] > 0) C.Lime else C.Card2)
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(labels[i], color = C.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Clips saved each day · $weekTotal in the last week", color = C.Muted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(12.dp))
             KCard(accent = C.Cyan) {
                 SectionTitle("CATEGORY BREAKDOWN", right = "BY COUNT", color = C.Cyan)
                 if (clips.isEmpty()) {
@@ -924,12 +975,17 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                 StatLine("Oldest clip", oldest?.let { ClipUtil.fullDate(it.createdAt) } ?: "-")
                 StatLine("Last backup", if (store.lastBackupAt > 0) ClipUtil.fullDate(store.lastBackupAt) else "Never - export one in Encrypted Backup")
                 StatLine("Recent searches", "${store.searchHistory.size} saved")
+                StatLine("Saved searches", "${store.savedFilters.size} saved")
                 StatLine("Active days", "${store.activeDays()} day(s) with captures")
                 StatLine("Current streak", "${store.currentStreak()} day(s), best ${store.bestStreak()}")
                 StatLine("Eggs found", "${store.eggsFound.size} / ${Eggs.total()}")
                 if (store.searchHistory.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     PGhostButton("CLEAR RECENT SEARCHES", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.clearSearchHistory() }
+                }
+                if (store.savedFilters.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    PGhostButton("CLEAR SAVED SEARCHES", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.clearSavedFilters() }
                 }
             }
         }
@@ -1050,6 +1106,117 @@ fun TrashScreen(store: ClipStore, onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun TimelineScreen(store: ClipStore, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { store.awardEgg("timeline_open") }
+    val rev = store.rev
+    val all = store.clips.filter { !it.hidden || store.hiddenUnlocked }.sortedByDescending { it.createdAt }
+    val dayFmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val todayKey = dayFmt.format(Date())
+    val yestKey = dayFmt.format(Date(System.currentTimeMillis() - 86400_000L))
+    val groups = all.groupBy { dayFmt.format(Date(it.createdAt)) }.toList()
+    val timeFmt = java.text.SimpleDateFormat("HH:mm", Locale.US)
+    val labelFmt = java.text.SimpleDateFormat("EEE d MMM", Locale.US)
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("TIMELINE", onBack = onBack, right = "${all.size} CLIP(S)")
+        Text("Your copied clips in time order, newest first. Hidden clips stay out until the hidden PIN is open.", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (all.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VaultIcon(54)
+                Spacer(Modifier.height(8.dp))
+                Text("NOTHING ON THE TIMELINE", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Copy something to start the history", color = C.Muted, fontSize = 11.sp)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                for ((key, list) in groups) {
+                    item {
+                        val label = when (key) {
+                            todayKey -> "TODAY"
+                            yestKey -> "YESTERDAY"
+                            else -> labelFmt.format(Date(list.first().createdAt)).uppercase(Locale.US)
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(C.Mint))
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text("${list.size} clip(s)", color = C.Dim, fontSize = 10.sp)
+                        }
+                    }
+                    items(list, key = { it.id }) { c ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(timeFmt.format(Date(c.createdAt)), color = C.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                            Box(Modifier.width(2.dp).height(34.dp).background(C.Border))
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(3.dp)).background(C.Card)
+                                    .border(1.dp, C.Border, RoundedCornerShape(3.dp)).padding(9.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (c.imagePath != null) ClipThumb(store, c.imagePath!!, 28) else TypeBadge(c.type, 28)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(if (c.isMaskedNow()) "••••••••" else c.displayName(), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(c.category + " · " + (if (c.tags.isNotEmpty()) "#" + c.tags.joinToString(" #") else "no tags"), color = C.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AutoTagScreen(store: ClipStore, onBack: () -> Unit) {
+    val rev = store.rev
+    var keyword by remember { mutableStateOf("") }
+    var tag by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("AUTO-TAG RULES", onBack = onBack, right = "${store.autoTags.size} RULE(S)")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            KCard(accent = C.Lime) {
+                SectionTitle("NEW RULE", color = C.Lime)
+                Text("When a new clip contains the keyword, Clip Vault adds the tag by itself. Example: keyword 'http' adds the tag 'web'.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                KField(keyword, { keyword = it }, "Keyword", "Keyword field")
+                Spacer(Modifier.height(6.dp))
+                KField(tag, { tag = it }, "Tag to add", "Tag field")
+                Spacer(Modifier.height(8.dp))
+                PButton("ADD RULE", modifier = Modifier.fillMaxWidth()) {
+                    if (store.addAutoTag(keyword, tag)) {
+                        keyword = ""
+                        tag = ""
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SectionTitle("ACTIVE RULES", right = "AUTO ON COPY", color = C.Lime)
+            if (store.autoTags.isEmpty()) {
+                KCard { Text("No auto-tag rules yet. Add one above and new clips get the tag automatically.", color = C.Muted, fontSize = 12.sp) }
+            } else {
+                for ((i, r) in store.autoTags.toList().withIndex()) {
+                    KCard(accent = C.Lime) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("\"${r.keyword}\" -> #${r.tag}", color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("New clips containing \"${r.keyword}\" get the tag ${r.tag}", color = C.Muted, fontSize = 10.sp)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            SmallBtn("REMOVE", C.Danger) { store.removeAutoTag(i) }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+            Text("Rules run on new clips only - old clips keep their tags.", color = C.Dim, fontSize = 10.sp)
         }
     }
 }

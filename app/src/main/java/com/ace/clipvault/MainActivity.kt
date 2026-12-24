@@ -60,6 +60,8 @@ sealed interface Route {
     data object Stats : Route
     data object Duplicates : Route
     data object Trash : Route
+    data object Timeline : Route
+    data object AutoTag : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -289,6 +291,8 @@ fun Shell(store: ClipStore, resumeTick: Int) {
                         is Route.Stats -> StatsScreen(store, onBack = { pop() })
                         is Route.Duplicates -> DuplicatesScreen(store, onBack = { pop() })
                         is Route.Trash -> TrashScreen(store, onBack = { pop() })
+                        is Route.Timeline -> TimelineScreen(store, onBack = { pop() })
+                        is Route.AutoTag -> AutoTagScreen(store, onBack = { pop() })
                         else -> {}
                     }
                 }

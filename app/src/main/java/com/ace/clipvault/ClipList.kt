@@ -297,11 +297,11 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
             }
             Spacer(Modifier.height(8.dp))
 
-            // Backup reminder (14 days)
+            // Backup reminder (set interval)
             if (store.backupReminderOn && store.clips.isNotEmpty()) {
                 val last = store.lastBackupAt
                 val ageDays = if (last <= 0L) -1L else (System.currentTimeMillis() - last) / 86400_000L
-                if (last <= 0L || ageDays >= 14L) {
+                if (last <= 0L || ageDays >= store.backupDays.toLong()) {
                     KCard(accent = C.Orange) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -337,25 +337,35 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                         if (query.isNotBlank()) store.addSearch(query)
                         query = ""
                     })
+                    Spacer(Modifier.width(4.dp))
+                    PGhostButton("SAVE", fg = C.Gold, onClick = { store.addSavedFilter(query) })
                 }
             }
             Spacer(Modifier.height(6.dp))
 
-            // Recent searches
-            if (query.isBlank() && (store.searchHistory.isNotEmpty() || store.lastClearedSearches.isNotEmpty())) {
+            // Recent searches + saved searches
+            if (query.isBlank() && (store.searchHistory.isNotEmpty() || store.lastClearedSearches.isNotEmpty() || store.savedFilters.isNotEmpty())) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("RECENT", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(end = 8.dp))
-                    for (h in store.searchHistory) {
-                        PChip(h, false, C.Cyan) {
-                            query = h
-                            store.addSearch(h)
+                    if (store.searchHistory.isNotEmpty() || store.lastClearedSearches.isNotEmpty()) {
+                        Text("RECENT", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(end = 8.dp))
+                        for (h in store.searchHistory) {
+                            PChip(h, false, C.Cyan) {
+                                query = h
+                                store.addSearch(h)
+                            }
+                        }
+                        if (store.searchHistory.isNotEmpty()) {
+                            PChip("CLEAR RECENT", false, C.Danger) { store.clearSearchHistory() }
+                        }
+                        if (store.searchHistory.isEmpty() && store.lastClearedSearches.isNotEmpty()) {
+                            PChip("UNDO CLEAR", false, C.Gold) { store.restoreSearchHistory() }
                         }
                     }
-                    if (store.searchHistory.isNotEmpty()) {
-                        PChip("CLEAR RECENT", false, C.Danger) { store.clearSearchHistory() }
-                    }
-                    if (store.searchHistory.isEmpty() && store.lastClearedSearches.isNotEmpty()) {
-                        PChip("UNDO CLEAR", false, C.Gold) { store.restoreSearchHistory() }
+                    if (store.savedFilters.isNotEmpty()) {
+                        Text("SAVED", color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 6.dp, end = 8.dp))
+                        for (s in store.savedFilters) {
+                            PChip(s, false, C.Gold) { query = s }
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -762,12 +772,20 @@ fun shareManyClips(ctx: android.content.Context, store: ClipStore, list: List<Cl
             }
             ctx.startActivity(Intent.createChooser(i, "Share clip").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } else {
-            val joined = if (texts.size == 1) texts.first() else texts.joinToString("\n\n")
-            val i = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, joined)
+            if (texts.size > 1) {
+                val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "text/plain"
+                    putStringArrayListExtra(Intent.EXTRA_TEXT, ArrayList(texts))
+                }
+                ctx.startActivity(Intent.createChooser(i, "Share clips").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } else {
+                val joined = if (texts.size == 1) texts.first() else texts.joinToString("\n\n")
+                val i = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, joined)
+                }
+                ctx.startActivity(Intent.createChooser(i, "Share clips").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            ctx.startActivity(Intent.createChooser(i, "Share clips").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         store.lastMsg = "Sharing ${list.size} clip(s)"
     } catch (_: Throwable) {

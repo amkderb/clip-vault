@@ -76,7 +76,19 @@ fun LockScreen(store: ClipStore) {
     var newPin2 by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var bioPrompted by remember { mutableStateOf(false) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val bioAvail = remember { hasBiometric(ctx) }
+
+    LaunchedEffect(store.lockoutUntil) {
+        while (store.lockoutUntil > System.currentTimeMillis()) {
+            now = System.currentTimeMillis()
+            val left = ((store.lockoutUntil - now) / 1000L).toInt().coerceAtLeast(1)
+            if (error.startsWith("TOO MANY")) error = "TOO MANY ATTEMPTS - WAIT ${left}s"
+            kotlinx.coroutines.delay(500)
+        }
+        if (error.startsWith("TOO MANY")) error = ""
+        now = System.currentTimeMillis()
+    }
 
     LaunchedEffect(Unit) {
         if (!bioPrompted && mode == "pin" && store.biometricOn && bioAvail) {
@@ -106,7 +118,8 @@ fun LockScreen(store: ClipStore) {
                 val wrong = store.incCounter("wrong_pin")
                 if (wrong >= 3) store.awardEgg("wrong_pin_3")
                 store.save()
-                error = "Wrong PIN - try again"
+                val left = store.lockoutLeftSec()
+                error = if (left > 0) "TOO MANY ATTEMPTS - WAIT ${left}s" else "Wrong PIN - try again"
                 pin = ""
             }
         }
@@ -178,9 +191,9 @@ fun LockScreen(store: ClipStore) {
                     Spacer(Modifier.height(6.dp))
                 }
                 PinPad(
-                    onDigit = { if (pin.length < 6 && !busy) { pin += it; error = "" } },
+                    onDigit = { if (pin.length < 6 && !busy && store.lockoutUntil <= System.currentTimeMillis()) { pin += it; error = "" } },
                     onBack = { if (!busy) pin = pin.dropLast(1) },
-                    disabled = busy
+                    disabled = busy || store.lockoutUntil > System.currentTimeMillis()
                 )
                 Spacer(Modifier.height(10.dp))
                 if (store.biometricOn && bioAvail) {

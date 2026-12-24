@@ -78,7 +78,7 @@ object Eggs {
         Egg("first_delete", "Clean Sweep", "Delete one clip"),
         Egg("first_clean", "Link Cleaner", "Clean the tracking off a link"),
         Egg("first_tool", "Text Surgeon", "Use a text tool on a clip"),
-        Egg("all_tools", "Tool Master", "Use all four text tools"),
+        Egg("all_tools", "Tool Master", "Use every text tool"),
         Egg("first_qr", "QR Maker", "Turn a clip into a QR code"),
         Egg("qr_scan", "QR Hunter", "Scan a QR code from an image clip"),
         Egg("first_copy", "Copy Cat", "Copy a clip back out"),
@@ -162,7 +162,15 @@ object Eggs {
         Egg("compact_on", "Compact Mode", "Turn compact cards on"),
         Egg("img_quality", "Pixel Picker", "Change how sharp saved images are"),
         Egg("zip_export", "Bundle Maker", "Export the full zip bundle"),
-        Egg("similar_toggle", "Near-Duplicate Hunter", "Switch the duplicate finder to similar clips")
+        Egg("similar_toggle", "Near-Duplicate Hunter", "Switch the duplicate finder to similar clips"),
+        Egg("edit_text", "Word Editor", "Rewrite a clip's text inside the vault"),
+        Egg("tool_squash", "Space Squasher", "Use the text tool that strips formatting"),
+        Egg("autotag_rule", "Rule Maker", "Add an auto-tag rule"),
+        Egg("autotag_hit", "Rule Triggered", "Let an auto-tag rule tag a new clip"),
+        Egg("timeline_open", "History Line", "Open the clip timeline"),
+        Egg("saved_filter", "Search Saver", "Save a search you use"),
+        Egg("pin_lockout", "Locked Out", "Get paused after too many wrong PINs"),
+        Egg("backup_days", "Backup Planner", "Change how often the backup reminder shows")
     )
 
     val funLines = listOf(

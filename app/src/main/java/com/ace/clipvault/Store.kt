@@ -38,6 +38,7 @@ data class CustomCat(val name: String, val colorIdx: Int)
 data class LogEntry(val at: Long, val action: String, val title: String, val clipId: String)
 data class Reminder(val clipId: String, val at: Long)
 data class TrashEntry(val clip: Clip, val deletedAt: Long)
+data class AutoTag(val keyword: String, val tag: String)
 
 class ClipStore private constructor(context: Context) {
     val app: Context = context.applicationContext
@@ -51,6 +52,8 @@ class ClipStore private constructor(context: Context) {
     val searchHistory = mutableStateListOf<String>()
     val trash = mutableStateListOf<TrashEntry>()
     val lastClearedSearches = mutableStateListOf<String>()
+    val savedFilters = mutableStateListOf<String>()
+    val autoTags = mutableStateListOf<AutoTag>()
     val days = mutableMapOf<String, Int>()
 
     var unlocked by mutableStateOf(false)
@@ -92,6 +95,9 @@ class ClipStore private constructor(context: Context) {
 
     var lastSelfCopy: String = ""
     var lastSelfCopyAt: Long = 0L
+    var wrongPinCount: Int = 0
+    var lockoutUntil by mutableStateOf(0L)
+    var backupDays by mutableStateOf(14)
 
     private val counters = mutableMapOf<String, Int>()
     private var loading = true
@@ -143,6 +149,8 @@ class ClipStore private constructor(context: Context) {
                 recSalt = sec.optString("recSalt", "")
                 hiddenPinHash = sec.optString("hiddenPinHash", "")
                 hiddenPinSalt = sec.optString("hiddenPinSalt", "")
+                wrongPinCount = sec.optInt("wrongPinCount", 0)
+                lockoutUntil = sec.optLong("lockoutUntil", 0L)
             }
             val st = root.optJSONObject("settings")
             if (st != null) {
@@ -161,6 +169,7 @@ class ClipStore private constructor(context: Context) {
                 lockDelaySec = st.optInt("lockDelay", 0)
                 lastBackupAt = st.optLong("lastBackupAt", 0L)
                 backupReminderOn = st.optBoolean("backupReminderOn", true)
+                backupDays = st.optInt("backupDays", 14).coerceIn(1, 90)
                 val ccMap = st.optJSONObject("catColors")
                 if (ccMap != null) {
                     val m = mutableMapOf<String, Int>()
@@ -181,6 +190,22 @@ class ClipStore private constructor(context: Context) {
                 for (i in 0 until sh.length()) {
                     val q = sh.optString(i)
                     if (q.isNotBlank()) searchHistory.add(q)
+                }
+            }
+            val sf = root.optJSONArray("savedFilters")
+            if (sf != null) {
+                for (i in 0 until sf.length()) {
+                    val q = sf.optString(i)
+                    if (q.isNotBlank()) savedFilters.add(q)
+                }
+            }
+            val at = root.optJSONArray("autoTags")
+            if (at != null) {
+                for (i in 0 until at.length()) {
+                    val o = at.getJSONObject(i)
+                    val k = o.optString("keyword")
+                    val t = o.optString("tag")
+                    if (k.isNotBlank() && t.isNotBlank()) autoTags.add(AutoTag(k, t))
                 }
             }
             val cc = root.optJSONArray("categories")
@@ -249,6 +274,8 @@ class ClipStore private constructor(context: Context) {
             sec.put("recSalt", recSalt)
             sec.put("hiddenPinHash", hiddenPinHash)
             sec.put("hiddenPinSalt", hiddenPinSalt)
+            sec.put("wrongPinCount", wrongPinCount)
+            sec.put("lockoutUntil", lockoutUntil)
             root.put("security", sec)
             val st = JSONObject()
             st.put("watchOn", watchOn)
@@ -262,6 +289,7 @@ class ClipStore private constructor(context: Context) {
             st.put("lockDelay", lockDelaySec)
             st.put("lastBackupAt", lastBackupAt)
             st.put("backupReminderOn", backupReminderOn)
+            st.put("backupDays", backupDays)
             st.put("clipClearSec", clipClearSec)
             st.put("textScaleIdx", textScaleIdx)
             st.put("compactCards", compactCards)
@@ -276,6 +304,12 @@ class ClipStore private constructor(context: Context) {
             val sh = JSONArray()
             for (q in searchHistory) sh.put(q)
             root.put("searches", sh)
+            val sv = JSONArray()
+            for (q in savedFilters) sv.put(q)
+            root.put("savedFilters", sv)
+            val ats = JSONArray()
+            for (r in autoTags) ats.put(JSONObject().put("keyword", r.keyword).put("tag", r.tag))
+            root.put("autoTags", ats)
             val cc = JSONArray()
             for (c in customCats) cc.put(JSONObject().put("name", c.name).put("colorIdx", c.colorIdx))
             root.put("categories", cc)
@@ -346,15 +380,28 @@ class ClipStore private constructor(context: Context) {
     }
 
     fun unlockWithPin(pin: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (lockoutUntil > now) return false
         if (pinHash.isNotEmpty() && hash(pinSalt, pin) == pinHash) {
+            wrongPinCount = 0
+            lockoutUntil = 0L
             unlocked = true
             val n = incCounter("unlock")
             if (n == 5) awardEgg("unlock_5")
             save()
             return true
         }
+        wrongPinCount += 1
+        if (wrongPinCount >= 5) {
+            wrongPinCount = 0
+            lockoutUntil = now + 30_000L
+            awardEgg("pin_lockout")
+        }
+        save()
         return false
     }
+
+    fun lockoutLeftSec(): Int = ((lockoutUntil - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
 
     fun unlockWithBiometric(): Boolean {
         if (!biometricOn) return false
@@ -371,8 +418,17 @@ class ClipStore private constructor(context: Context) {
         if (!verifyRecovery(code)) return false
         pinSalt = newSalt()
         pinHash = hash(pinSalt, newPin)
+        wrongPinCount = 0
+        lockoutUntil = 0L
         save()
         return true
+    }
+
+    fun setBackupDays(days: Int) {
+        backupDays = days.coerceIn(1, 90)
+        save()
+        if (backupDays != 14) awardEgg("backup_days")
+        lastMsg = "Backup reminder every $backupDays days"
     }
 
     fun changePin(old: String, newPin: String): Boolean {
@@ -545,6 +601,7 @@ class ClipStore private constructor(context: Context) {
             sourceApp = source
         )
         clips.add(0, c)
+        applyAutoTags(c)
         freshId = c.id
         addLog("COPIED", c)
         noteDay()
@@ -938,6 +995,74 @@ class ClipStore private constructor(context: Context) {
         lastMsg = "Recent searches cleared"
     }
 
+    fun addSavedFilter(q: String): Boolean {
+        val s = q.trim()
+        if (s.isBlank()) { lastMsg = "Type a search first"; return false }
+        savedFilters.removeAll { it.equals(s, true) }
+        savedFilters.add(0, s)
+        while (savedFilters.size > 10) savedFilters.removeAt(savedFilters.size - 1)
+        save()
+        awardEgg("saved_filter")
+        lastMsg = "Search saved: $s"
+        return true
+    }
+
+    fun clearSavedFilters() {
+        savedFilters.clear()
+        save()
+        lastMsg = "Saved searches cleared"
+    }
+
+    fun addAutoTag(keyword: String, tag: String): Boolean {
+        val k = keyword.trim()
+        val t = tag.trim().trimStart('#')
+        if (k.length < 2) { lastMsg = "Keyword needs 2+ characters"; return false }
+        if (t.isBlank()) { lastMsg = "Type a tag first"; return false }
+        if (autoTags.any { it.keyword.equals(k, true) && it.tag.equals(t, true) }) { lastMsg = "That rule already exists"; return false }
+        autoTags.add(AutoTag(k, t))
+        save()
+        awardEgg("autotag_rule")
+        lastMsg = "Auto-tag rule added"
+        return true
+    }
+
+    fun removeAutoTag(index: Int) {
+        if (index in autoTags.indices) {
+            autoTags.removeAt(index)
+            save()
+            lastMsg = "Auto-tag rule removed"
+        }
+    }
+
+    private fun applyAutoTags(c: Clip) {
+        if (autoTags.isEmpty() || c.text.isBlank()) return
+        var changed = false
+        for (r in autoTags) {
+            if (c.text.contains(r.keyword, ignoreCase = true) && c.tags.none { it.equals(r.tag, true) }) {
+                if (c.tags.size < 10) {
+                    c.tags = c.tags + r.tag
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            incCounter("autotag_hits")
+            awardEgg("autotag_hit")
+        }
+    }
+
+    fun updateClipText(id: String, raw: String): Boolean {
+        val c = find(id) ?: return false
+        c.text = raw
+        retype(c)
+        applyAutoTags(c)
+        addLog("EDITED", c)
+        save()
+        awardEgg("edit_text")
+        lastMsg = "Text updated"
+        return true
+    }
+
     fun restoreSearchHistory(): Boolean {
         if (lastClearedSearches.isEmpty()) return false
         searchHistory.clear()
@@ -1323,20 +1448,23 @@ class ClipStore private constructor(context: Context) {
             "lower" -> ClipUtil.toLower(c.text)
             "TRIM" -> ClipUtil.trimAll(c.text)
             "NO LINE BREAKS" -> ClipUtil.noLineBreaks(c.text)
+            "SQUASH" -> ClipUtil.squash(c.text)
             else -> c.text
         }
         retype(c)
         save()
         awardEgg("first_tool")
-        val bit = when (op) { "UPPER" -> 1; "lower" -> 2; "TRIM" -> 4; else -> 8 }
+        val bit = when (op) { "UPPER" -> 1; "lower" -> 2; "TRIM" -> 4; "NO LINE BREAKS" -> 8; else -> 16 }
         val mask = (counters["tools"] ?: 0) or bit
         counters["tools"] = mask
-        if (mask == 15) awardEgg("all_tools")
+        if (op == "SQUASH") awardEgg("tool_squash")
+        if ((mask and 31) == 31) awardEgg("all_tools")
         lastMsg = when (op) {
             "UPPER" -> "Text uppercased"
             "lower" -> "Text lowercased"
             "TRIM" -> "Text trimmed"
-            else -> "Line breaks removed"
+            "NO LINE BREAKS" -> "Line breaks removed"
+            else -> "Formatting stripped"
         }
     }
 

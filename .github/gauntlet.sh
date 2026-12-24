@@ -575,6 +575,14 @@ check_any "detail tray tools" "TEXT TOOLS" $DETAIL_XMLS
 check_any "detail words" "WORDS:" $DETAIL_XMLS
 check_any "detail remind me" "REMIND ME" $DETAIL_XMLS
 check_any "detail export txt" "EXPORT .TXT" $DETAIL_XMLS
+check_any "detail edit text" "EDIT TEXT" $DETAIL_XMLS
+scroll_top
+sleep 1
+if tap_scroll "SAVE TEXT" 6; then
+  sleep 1
+  wait_dump 08i-edited "Text updated" 5
+  check "edit text banner" "Text updated" "$OUT/08i-edited.xml"
+fi
 scroll_top
 sleep 1
 if tap_scroll "COLOUR LABEL" 5; then
@@ -710,6 +718,11 @@ sleep 1
 dump_ui 20b-upper-top
 check "text tool upper works" "BUY MILK AND BREAD" "$OUT/20b-upper-top.xml"
 check "word count shown" "WORDS: 4" "$OUT/20-upper.xml"
+tap_text "SQUASH" exact || true
+wait_dump 20c-squash "Formatting stripped" 5
+check "text tool squash" "Formatting stripped" "$OUT/20c-squash.xml"
+scroll_top
+sleep 1
 tap_scroll "QR CODE" 3 || true
 sleep 2
 dump_ui 21-qr
@@ -805,11 +818,15 @@ sleep 2
 dump_ui 25-search
 check "search finds note" "BUY MILK AND BREAD" "$OUT/25-search.xml"
 check_not "search filters out code" "Sensitive clip · tap to reveal" "$OUT/25-search.xml"
+tap_text "SAVE" exact || true
+wait_dump 25a-saved "Search saved: milk" 5
+check "saved search banner" "Search saved: milk" "$OUT/25a-saved.xml"
 tap_text "CLEAR" exact || true
 sleep 1
 dump_ui 25b-recent
 check "recent searches label" "RECENT" "$OUT/25b-recent.xml"
 check "recent search chip" "milk" "$OUT/25b-recent.xml"
+check "saved search chip" "SAVED" "$OUT/25b-recent.xml"
 type_in_field "Search clips" "vault" 3
 dump_ui 26-egg-search
 dump_ui 26b-egg-search
@@ -998,13 +1015,17 @@ check_any "more stats button" "STATS" $MORE_XMLS
 check_any "more duplicates button" "DUPLICATES" $MORE_XMLS
 check_any "more trash button" "TRASH (" $MORE_XMLS
 check_any "more a11y status" "Accessibility helper" $MORE_XMLS
-check_any "more backup reminder switch" "Backup reminder every 14 days" $MORE_XMLS
+check_any "more backup reminder switch" "Backup reminder" $MORE_XMLS
+check_any "more backup interval label" "REMIND EVERY" $MORE_XMLS
+check_any "more backup 7 days chip" "7 DAYS" $MORE_XMLS
+check_any "more timeline button" "TIMELINE" $MORE_XMLS
+check_any "more autotag button" "AUTO-TAG" $MORE_XMLS
 check_any "more clipboard auto-clear" "CLIPBOARD AUTO-CLEAR" $MORE_XMLS
 check_any "more appearance section" "APPEARANCE" $MORE_XMLS
 check_any "more text size setting" "TEXT SIZE" $MORE_XMLS
 check_any "more compact cards switch" "Compact cards" $MORE_XMLS
 check_any "more image quality setting" "IMAGE QUALITY" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.4" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.5" $MORE_XMLS
 
 # stats screen
 scroll_top
@@ -1024,13 +1045,19 @@ dump_ui 37c-stats
 scroll_down
 sleep 1
 dump_ui 37d-stats
-STATS_XMLS="$OUT/37-stats.xml $OUT/37b-stats.xml $OUT/37c-stats.xml $OUT/37d-stats.xml"
+scroll_down
+sleep 1
+dump_ui 37e-stats
+STATS_XMLS="$OUT/37-stats.xml $OUT/37b-stats.xml $OUT/37c-stats.xml $OUT/37d-stats.xml $OUT/37e-stats.xml"
 check_any "stats category breakdown" "CATEGORY BREAKDOWN" $STATS_XMLS
 check_any "stats usage card" "USAGE" $STATS_XMLS
 check_any "stats last backup line" "Last backup" $STATS_XMLS
 check_any "stats eggs line" "Eggs found" $STATS_XMLS
 check_any "stats streak tile" "STREAK" $STATS_XMLS
 check_any "stats best streak tile" "BEST STREAK" $STATS_XMLS
+check_any "stats last 7 days card" "LAST 7 DAYS" $STATS_XMLS
+check_any "stats week average" "AVG" $STATS_XMLS
+check_any "stats saved searches line" "Saved searches" $STATS_XMLS
 scroll_top
 sleep 1
 tap_text "← BACK" exact || true
@@ -1055,6 +1082,65 @@ sleep 1
 tap_text "← BACK" exact || true
 sleep 2
 
+# auto-tag rules screen
+scroll_top
+sleep 1
+tap_scroll "AUTO-TAG" 9 || true
+sleep 2
+dump_ui 38c-autotag
+check "autotag screen title" "AUTO-TAG RULES" "$OUT/38c-autotag.xml"
+check "autotag new rule card" "NEW RULE" "$OUT/38c-autotag.xml"
+if tap_text "Keyword field" exact; then
+  sleep 1
+  adb shell input text "milk" || true
+  sleep 1
+  kb_off
+fi
+if tap_text "Tag field" exact; then
+  sleep 1
+  adb shell input text "food" || true
+  sleep 1
+  kb_off
+fi
+sleep 1
+if ! tap_text "ADD RULE" exact; then
+  scroll_down
+  sleep 1
+  tap_scroll "ADD RULE" 2 || true
+fi
+wait_dump 38d-autotag-added "Auto-tag rule added" 5
+check "autotag rule banner" "Auto-tag rule added" "$OUT/38d-autotag-added.xml"
+check "autotag rule listed" "food" "$OUT/38d-autotag-added.xml"
+scroll_top
+sleep 1
+tap_text "← BACK" exact || true
+sleep 2
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'milk and cookies'" -n $PKG/.MainActivity >/dev/null 2>&1 || true
+sleep 2
+unlock_if_locked
+wait_dump 38e-autotag-hit "QUEST: NEW CLIP SAVED" 5
+check "autotag clip saved banner" "QUEST: NEW CLIP SAVED" "$OUT/38e-autotag-hit.xml"
+
+# timeline screen
+scroll_top
+sleep 1
+tap_scroll "TIMELINE" 9 || true
+sleep 2
+shot 38f-timeline 1
+dump_ui 38f-timeline
+check "timeline title" "TIMELINE" "$OUT/38f-timeline.xml"
+check "timeline today group" "TODAY" "$OUT/38f-timeline.xml"
+check "timeline entry shown" "milk and cookies" "$OUT/38f-timeline.xml"
+tap_text "← BACK" exact || true
+sleep 2
+
+# backup reminder interval
+scroll_top
+sleep 1
+tap_scroll "30 DAYS" 9 || true
+wait_dump 38g-backupdays "Backup reminder every 30 days" 5
+check "backup interval banner" "Backup reminder every 30 days" "$OUT/38g-backupdays.xml"
+
 # theme switch (persisted as theme 2 = SHADOW)
 scroll_top
 sleep 1
@@ -1071,7 +1157,7 @@ dump_ui 30-eggs
 check "eggs log header" "EGGS" "$OUT/30-eggs.xml"
 check "eggs log hint" "EGG OF THE DAY" "$OUT/30-eggs.xml"
 check "eggs log locked slots" "???" "$OUT/30-eggs.xml"
-check "eggs log found count" "/156" "$OUT/30-eggs.xml"
+check "eggs log found count" "/164" "$OUT/30-eggs.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -1164,6 +1250,14 @@ dump_ui 35-recover
 check "recover screen" "RECOVERY CODE" "$OUT/35-recover.xml"
 tap_text "← BACK" exact || true
 sleep 2
+for _w in 1 2 3 4; do
+  type_pin "111111"
+  sleep 1
+done
+dump_ui 35b-lockout
+check "pin lockout message" "TOO MANY ATTEMPTS" "$OUT/35b-lockout.xml"
+check "pin lockout countdown" "WAIT" "$OUT/35b-lockout.xml"
+sleep 32
 type_pin "123456"
 sleep 3
 dump_ui 36-unlocked
@@ -1240,6 +1334,14 @@ if grep -qF '"days"' "$OUT/clips_json.txt"; then echo "capture days persisted: Y
 if grep -qF '"trash"' "$OUT/clips_json.txt"; then echo "trash store persisted: YES" >> "$OUT/checks.txt"; else echo "trash store persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"catColors":{"' "$OUT/clips_json.txt"; then echo "category colours persisted: YES" >> "$OUT/checks.txt"; else echo "category colours persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"bulk_tag"' "$OUT/clips_json.txt"; then echo "bulk tag egg persisted: YES" >> "$OUT/checks.txt"; else echo "bulk tag egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"savedFilters":["milk"' "$OUT/clips_json.txt"; then echo "saved filter persisted: YES" >> "$OUT/checks.txt"; else echo "saved filter persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"autoTags":' "$OUT/clips_json.txt" && grep -qF '"keyword":"milk"' "$OUT/clips_json.txt"; then echo "auto-tag rule persisted: YES" >> "$OUT/checks.txt"; else echo "auto-tag rule persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"food"' "$OUT/clips_json.txt"; then echo "auto-tag applied: YES" >> "$OUT/checks.txt"; else echo "auto-tag applied: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"backupDays":30' "$OUT/clips_json.txt"; then echo "backup interval persisted: YES" >> "$OUT/checks.txt"; else echo "backup interval persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"edit_text"' "$OUT/clips_json.txt"; then echo "edit text egg persisted: YES" >> "$OUT/checks.txt"; else echo "edit text egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"tool_squash"' "$OUT/clips_json.txt"; then echo "squash egg persisted: YES" >> "$OUT/checks.txt"; else echo "squash egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"pin_lockout"' "$OUT/clips_json.txt"; then echo "lockout egg persisted: YES" >> "$OUT/checks.txt"; else echo "lockout egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"timeline_open"' "$OUT/clips_json.txt"; then echo "timeline egg persisted: YES" >> "$OUT/checks.txt"; else echo "timeline egg persisted: NO" >> "$OUT/checks.txt"; fi
 REM_CK=NO
 AAPT2_BIN=$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)
 [ -z "$AAPT2_BIN" ] && AAPT2_BIN=$(ls "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)

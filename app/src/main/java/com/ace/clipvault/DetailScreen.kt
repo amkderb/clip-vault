@@ -60,6 +60,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
     }
     var revealed by remember(clipId) { mutableStateOf(false) }
     var name by remember(clipId) { mutableStateOf(clip.title) }
+    var editText by remember(clipId, clip.text) { mutableStateOf(clip.text) }
     var tags by remember(clipId) { mutableStateOf(clip.tags.joinToString(", ")) }
     var confirmDel by remember(clipId) { mutableStateOf(false) }
     var qrBitmap by remember(clipId) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -267,6 +268,23 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+
+            // edit text in app
+            KCard(accent = C.Mint) {
+                SectionTitle("EDIT TEXT", right = "IN-APP", color = C.Mint)
+                KField(editText, { editText = it }, "Clip text", "Edit clip text field", multiline = true)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PButton("SAVE TEXT", modifier = Modifier.weight(1f)) { store.updateClipText(clip.id, editText) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("RESET", modifier = Modifier.weight(1f)) { editText = clip.text }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Fix a typo or rewrite it - the clip keeps its name, tags and history.", color = C.Muted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+
             if (qrBitmap != null) {
                 Spacer(Modifier.height(10.dp))
                 KCard(accent = C.Gold) {
@@ -395,6 +413,7 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                         PChip("lower", false, C.Mint) { store.wordOps(clip.id, "lower") }
                         PChip("TRIM", false, C.Mint) { store.wordOps(clip.id, "TRIM") }
                         PChip("NO LINE BREAKS", false, C.Mint) { store.wordOps(clip.id, "NO LINE BREAKS") }
+                        PChip("SQUASH", false, C.Mint) { store.wordOps(clip.id, "SQUASH") }
                     }
                 }
                 Spacer(Modifier.height(10.dp))

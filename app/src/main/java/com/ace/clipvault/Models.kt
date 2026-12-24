@@ -186,6 +186,7 @@ object ClipUtil {
     fun toLower(text: String): String = text.lowercase()
     fun trimAll(text: String): String = text.trim()
     fun noLineBreaks(text: String): String = text.replace(Regex("[\\r\\n]+"), " ").replace(Regex("\\s{2,}"), " ").trim()
+    fun squash(text: String): String = text.trim().replace(Regex("\\s+"), " ")
 
     fun timeAgo(ts: Long): String {
         val d = System.currentTimeMillis() - ts
