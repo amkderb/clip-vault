@@ -328,6 +328,20 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
 
+            // colour label
+            KCard(accent = C.Cyan) {
+                SectionTitle("COLOUR LABEL", right = "LABEL: ${store.labelName(clip.label)}", color = C.Cyan)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    PChip("NONE", clip.label == 0, C.Muted) { store.setLabel(clip.id, 0) }
+                    for (i in 0 until 8) {
+                        PChip(C.ColorNames[i], clip.label == i + 1, C.byIdx(i)) {
+                            store.setLabel(clip.id, if (clip.label == i + 1) 0 else i + 1)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
             // tags
             KCard {
                 SectionTitle("TAGS & FOLDERS")

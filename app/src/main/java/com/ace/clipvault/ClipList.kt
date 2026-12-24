@@ -64,6 +64,7 @@ private val QUERY_EGGS = mapOf(
     "arise" to "q_arise", "shadow" to "q_shadow", "goal" to "q_goal", "pingpong" to "q_pingpong",
     "monarch" to "q_monarch", "striker" to "q_striker"
 )
+private val DATE_LABELS = listOf("ANY", "TODAY", "7 DAYS", "30 DAYS")
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,6 +74,7 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
     val rev = store.rev
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
+    var dateFilter by remember { mutableStateOf(0) }
     val seenFilters = remember { mutableSetOf<String>() }
     val titleBounce = remember { Animatable(1f) }
     val logoBounce = remember { Animatable(1f) }
@@ -86,7 +88,20 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
     var hiddenErr by remember { mutableStateOf("") }
 
     // visible clips
+    val dayCal = java.util.Calendar.getInstance()
+    dayCal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+    dayCal.set(java.util.Calendar.MINUTE, 0)
+    dayCal.set(java.util.Calendar.SECOND, 0)
+    dayCal.set(java.util.Calendar.MILLISECOND, 0)
+    val todayStart = dayCal.timeInMillis
     val visible = store.clips.filter { c ->
+        val inDate = when (dateFilter) {
+            1 -> c.createdAt >= todayStart
+            2 -> c.createdAt >= todayStart - 6 * 86400_000L
+            3 -> c.createdAt >= todayStart - 29 * 86400_000L
+            else -> true
+        }
+        if (!inDate) return@filter false
         when {
             c.hidden && !store.hiddenUnlocked -> false
             filter == "HIDDEN" -> c.hidden
@@ -254,17 +269,36 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                     if (lv.length >= 4 && store.clips.none { it.displayName().lowercase().contains(lv) || it.text.lowercase().contains(lv) }) {
                         store.awardEgg("search_empty")
                     }
-                }, "Search clips", "Search clips", modifier = Modifier.weight(1f))
+                }, "Search clips", "Search clips", modifier = Modifier.weight(1f), onIme = { if (query.isNotBlank()) store.addSearch(query) })
                 if (query.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
-                    PGhostButton("CLEAR", onClick = { query = "" })
+                    PGhostButton("CLEAR", onClick = {
+                        if (query.isNotBlank()) store.addSearch(query)
+                        query = ""
+                    })
                 }
             }
             Spacer(Modifier.height(6.dp))
 
+            // Recent searches
+            if (query.isBlank() && store.searchHistory.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Text("RECENT", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(end = 8.dp))
+                    for (h in store.searchHistory) {
+                        PChip(h, false, C.Cyan) {
+                            query = h
+                            store.addSearch(h)
+                        }
+                    }
+                    PChip("CLEAR RECENT", false, C.Danger) { store.clearSearchHistory() }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+
             // Sort + filter chips
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 PChip("SORT: ${store.sortLabel()}", false, C.Gold) { store.cycleSort() }
+                PChip("DATE: ${DATE_LABELS[dateFilter]}", dateFilter != 0, C.Cyan) { dateFilter = (dateFilter + 1) % DATE_LABELS.size }
                 val chips = mutableListOf("ALL", "★ FAV", "PINNED")
                 for (b in BUILTIN_CATS) chips.add(b.second)
                 for (cc in store.customCats) chips.add(cc.name)
@@ -336,6 +370,7 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                                 selectMode = selMode,
                                 selected = clip.id in sel,
                                 onOpen = {
+                                    if (query.isNotBlank()) store.addSearch(query)
                                     val n = store.incCounter("open_" + clip.id)
                                     if (n == 3) store.awardEgg("open_3")
                                     if (n == 5) store.awardEgg("open_5")
@@ -563,6 +598,13 @@ fun ClipCard(
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (clip.label > 0) {
+                Box(
+                    Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(C.byIdx(clip.label - 1))
+                        .border(1.dp, C.Text.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                )
+                Spacer(Modifier.width(5.dp))
+            }
             RankBadge(rank, catColor, 20)
             Spacer(Modifier.width(5.dp))
             Text(clip.category, color = catColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)

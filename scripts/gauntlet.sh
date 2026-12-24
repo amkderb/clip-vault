@@ -419,13 +419,16 @@ check "main fab" "＋ PASTE" "$OUT/06-empty.xml"
 check "main note button" "NOTE" "$OUT/06-empty.xml"
 check "main daily hint" "EGG OF THE DAY" "$OUT/06-empty.xml"
 check "main sort chip" "SORT: NEWEST" "$OUT/06-empty.xml"
+check "main date chip" "DATE: ANY" "$OUT/06-empty.xml"
 check "main fav filter" "★ FAV" "$OUT/06-empty.xml"
 check "main filter links" "LINKS" "$OUT/06-empty.xml"
 check "main empty count" "0 CLIPS SECURED" "$OUT/06-empty.xml"
 chips_swipe left
 chips_swipe left
+chips_swipe left
 dump_ui 06b-chips
 check "main filter codes" "CODES" "$OUT/06b-chips.xml"
+chips_swipe right
 chips_swipe right
 chips_swipe right
 sleep 1
@@ -471,6 +474,16 @@ check_any "detail protection" "PROTECTION" $DETAIL_XMLS
 check_any "detail tray tools" "TEXT TOOLS" $DETAIL_XMLS
 check_any "detail words" "WORDS:" $DETAIL_XMLS
 check_any "detail remind me" "REMIND ME" $DETAIL_XMLS
+scroll_top
+sleep 1
+if tap_scroll "COLOUR LABEL" 5; then
+  sleep 1
+  tap_text "SKY" exact || true
+  sleep 1
+  dump_ui 08h-label
+  check "label shown on card" "LABEL: SKY" "$OUT/08h-label.xml"
+  check "label banner shown" "Label: SKY" "$OUT/08h-label.xml"
+fi
 scroll_top
 sleep 1
 
@@ -639,8 +652,10 @@ chips_swipe left
 chips_swipe left
 chips_swipe left
 chips_swipe left
+chips_swipe left
 dump_ui 23b-clips
 check "custom category chip on main" "School" "$OUT/23b-clips.xml"
+chips_swipe right
 chips_swipe right
 chips_swipe right
 chips_swipe right
@@ -669,12 +684,28 @@ check "search finds note" "BUY MILK AND BREAD" "$OUT/25-search.xml"
 check_not "search filters out code" "Sensitive clip · tap to reveal" "$OUT/25-search.xml"
 tap_text "CLEAR" exact || true
 sleep 1
+dump_ui 25b-recent
+check "recent searches label" "RECENT" "$OUT/25b-recent.xml"
+check "recent search chip" "milk" "$OUT/25b-recent.xml"
 type_in_field "Search clips" "vault" 3
 dump_ui 26-egg-search
 dump_ui 26b-egg-search
 if grep -qF "eggs found" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "eggs found" "$OUT/26b-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "search egg fired: YES" >> "$OUT/checks.txt"; else echo "search egg fired: NO" >> "$OUT/checks.txt"; fi
 if grep -qF "EGG FOUND" "$OUT/26-egg-search.xml" || grep -qF "EGG FOUND" "$OUT/26b-egg-search.xml"; then echo "egg overlay shown: YES" >> "$OUT/checks.txt"; else echo "egg overlay shown: NO" >> "$OUT/checks.txt"; fi
 tap_text "CLEAR" exact || true
+sleep 1
+dump_ui 26c-date
+check "recent search second chip" "vault" "$OUT/26c-date.xml"
+
+tap_text "DATE: ANY" exact || true
+sleep 1
+dump_ui 26d-date
+check "date filter cycles" "DATE: TODAY" "$OUT/26d-date.xml"
+tap_text "DATE: TODAY" exact || true
+sleep 1
+tap_text "DATE: 7 DAYS" exact || true
+sleep 1
+tap_text "DATE: 30 DAYS" exact || true
 sleep 1
 
 tap_text "SORT: NEWEST" exact || true
@@ -778,7 +809,45 @@ check_any "more eggs found label" "EGGS FOUND" $MORE_XMLS
 check_any "more eggs log button" "EGGS LOG" $MORE_XMLS
 check_any "more backup button" "ENCRYPTED BACKUP" $MORE_XMLS
 check_any "more clear all" "CLEAR ALL CLIPS" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.1" $MORE_XMLS
+check_any "more stats button" "STATS" $MORE_XMLS
+check_any "more duplicates button" "DUPLICATES" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.2" $MORE_XMLS
+
+# stats screen
+scroll_top
+sleep 1
+tap_scroll "STATS" 7 || true
+sleep 2
+shot 37-stats 1
+dump_ui 37-stats
+check "stats title" "VAULT STATS" "$OUT/37-stats.xml"
+check "stats files card" "VAULT FILES" "$OUT/37-stats.xml"
+scroll_down
+sleep 1
+dump_ui 37b-stats
+scroll_down
+sleep 1
+dump_ui 37c-stats
+STATS_XMLS="$OUT/37-stats.xml $OUT/37b-stats.xml $OUT/37c-stats.xml"
+check_any "stats category breakdown" "CATEGORY BREAKDOWN" $STATS_XMLS
+check_any "stats usage card" "USAGE" $STATS_XMLS
+check_any "stats last backup line" "Last backup" $STATS_XMLS
+check_any "stats eggs line" "Eggs found" $STATS_XMLS
+scroll_top
+sleep 1
+tap_text "← BACK" exact || true
+sleep 2
+
+# duplicates screen
+scroll_top
+sleep 1
+tap_scroll "DUPLICATES" 7 || true
+sleep 2
+dump_ui 38-dupes
+check "dupes title" "DUPLICATES" "$OUT/38-dupes.xml"
+check "dupes empty state" "NO DUPLICATES" "$OUT/38-dupes.xml"
+tap_text "← BACK" exact || true
+sleep 2
 
 # theme switch (persisted as theme 2 = SHADOW)
 scroll_top
@@ -797,7 +866,7 @@ dump_ui 30-eggs
 check "eggs log header" "EGGS" "$OUT/30-eggs.xml"
 check "eggs log hint" "EGG OF THE DAY" "$OUT/30-eggs.xml"
 check "eggs log locked slots" "???" "$OUT/30-eggs.xml"
-check "eggs log found count" "/139" "$OUT/30-eggs.xml"
+check "eggs log found count" "/144" "$OUT/30-eggs.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
@@ -883,6 +952,9 @@ if grep -qF '"eggs"' "$OUT/clips_json.txt" && grep -qF '"seenCount"' "$OUT/clips
 if grep -qF '"pinHash"' "$OUT/clips_json.txt" && ! grep -qF '"123456"' "$OUT/clips_json.txt"; then echo "pin stored hashed only: YES" >> "$OUT/checks.txt"; else echo "pin stored hashed only: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"reminders":[{"clipId"' "$OUT/clips_json.txt"; then echo "reminder persisted: YES" >> "$OUT/checks.txt"; else echo "reminder persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"theme":2' "$OUT/clips_json.txt"; then echo "theme persisted: YES" >> "$OUT/checks.txt"; else echo "theme persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"label":1' "$OUT/clips_json.txt"; then echo "label persisted: YES" >> "$OUT/checks.txt"; else echo "label persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"searches":["vault"' "$OUT/clips_json.txt"; then echo "recent searches persisted: YES" >> "$OUT/checks.txt"; else echo "recent searches persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"lastBackupAt"' "$OUT/clips_json.txt"; then echo "last backup persisted: YES" >> "$OUT/checks.txt"; else echo "last backup persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"q_vault"' "$OUT/clips_json.txt"; then echo "search egg persisted: YES" >> "$OUT/checks.txt"; else echo "search egg persisted: NO" >> "$OUT/checks.txt"; fi
 if adb shell dumpsys package $PKG 2>/dev/null | grep -q "ReminderReceiver"; then echo "reminder receiver declared: YES" >> "$OUT/checks.txt"; else echo "reminder receiver declared: NO" >> "$OUT/checks.txt"; fi
 

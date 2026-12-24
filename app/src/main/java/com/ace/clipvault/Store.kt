@@ -47,6 +47,7 @@ class ClipStore private constructor(context: Context) {
     val log = mutableStateListOf<LogEntry>()
     val eggsFound = mutableStateMapOf<String, Long>()
     val reminders = mutableStateListOf<Reminder>()
+    val searchHistory = mutableStateListOf<String>()
 
     var unlocked by mutableStateOf(false)
     var hasVault by mutableStateOf(false)
@@ -76,6 +77,7 @@ class ClipStore private constructor(context: Context) {
     var sortMode by mutableStateOf(0)
     var themeIdx by mutableStateOf(0)
     var lockDelaySec by mutableStateOf(0)
+    var lastBackupAt by mutableStateOf(0L)
 
     var lastSelfCopy: String = ""
     var lastSelfCopyAt: Long = 0L
@@ -141,6 +143,7 @@ class ClipStore private constructor(context: Context) {
                 sortMode = st.optInt("sortMode", 0)
                 themeIdx = st.optInt("theme", 0)
                 lockDelaySec = st.optInt("lockDelay", 0)
+                lastBackupAt = st.optLong("lastBackupAt", 0L)
             }
             val rm = root.optJSONArray("reminders")
             if (rm != null) {
@@ -148,6 +151,13 @@ class ClipStore private constructor(context: Context) {
                     val o = rm.getJSONObject(i)
                     val cid = o.optString("clipId")
                     if (cid.isNotBlank()) reminders.add(Reminder(cid, o.optLong("at")))
+                }
+            }
+            val sh = root.optJSONArray("searches")
+            if (sh != null) {
+                for (i in 0 until sh.length()) {
+                    val q = sh.optString(i)
+                    if (q.isNotBlank()) searchHistory.add(q)
                 }
             }
             val cc = root.optJSONArray("categories")
@@ -207,10 +217,14 @@ class ClipStore private constructor(context: Context) {
             st.put("sortMode", sortMode)
             st.put("theme", themeIdx)
             st.put("lockDelay", lockDelaySec)
+            st.put("lastBackupAt", lastBackupAt)
             root.put("settings", st)
             val rms = JSONArray()
             for (r in reminders) rms.put(JSONObject().put("clipId", r.clipId).put("at", r.at))
             root.put("reminders", rms)
+            val sh = JSONArray()
+            for (q in searchHistory) sh.put(q)
+            root.put("searches", sh)
             val cc = JSONArray()
             for (c in customCats) cc.put(JSONObject().put("name", c.name).put("colorIdx", c.colorIdx))
             root.put("categories", cc)
@@ -687,6 +701,76 @@ class ClipStore private constructor(context: Context) {
         return keep
     }
 
+    // ---------- search history, labels, duplicates ----------
+
+    fun addSearch(q: String) {
+        val s = q.trim()
+        if (s.isBlank()) return
+        searchHistory.removeAll { it.equals(s, true) }
+        searchHistory.add(0, s)
+        while (searchHistory.size > 8) searchHistory.removeAt(searchHistory.size - 1)
+        save()
+        awardEgg("search_history")
+    }
+
+    fun clearSearchHistory() {
+        searchHistory.clear()
+        save()
+        lastMsg = "Recent searches cleared"
+    }
+
+    fun labelName(i: Int): String = if (i <= 0) "NONE" else C.ColorNames[((i - 1) % C.ColorNames.size + C.ColorNames.size) % C.ColorNames.size]
+
+    fun setLabel(id: String, label: Int) {
+        val c = find(id) ?: return
+        c.label = label
+        save()
+        if (label > 0) {
+            awardEgg("label_1")
+            lastMsg = "Label: " + labelName(label)
+        } else {
+            lastMsg = "Label cleared"
+        }
+    }
+
+    fun duplicateGroups(): List<List<Clip>> {
+        val map = LinkedHashMap<String, MutableList<Clip>>()
+        for (c in clips) {
+            if (c.hidden && !hiddenUnlocked) continue
+            val key = when {
+                c.imagePath != null && c.hash.isNotBlank() -> "img:" + c.hash
+                c.imagePath == null && c.text.isNotBlank() -> "txt:" + c.text.trim()
+                else -> ""
+            }
+            if (key.isEmpty()) continue
+            map.getOrPut(key) { mutableListOf() }.add(c)
+        }
+        return map.values.filter { it.size > 1 }.sortedByDescending { it.size }
+    }
+
+    fun removeDuplicatesInGroup(keepId: String, ids: List<String>): Int {
+        var n = 0
+        for (id in ids) {
+            if (id == keepId) continue
+            val c = find(id) ?: continue
+            if (c.imagePath != null) try { File(imageDir, c.imagePath!!).delete() } catch (_: Throwable) {}
+            clips.remove(c)
+            if (freshId == id) freshId = null
+            addLog("DUPLICATE REMOVED", c)
+            if (reminders.any { it.clipId == id }) {
+                reminders.removeAll { it.clipId == id }
+                Reminders.cancel(app, id)
+            }
+            n++
+        }
+        if (n > 0) {
+            save()
+            awardEgg("dupes_cleaned")
+            lastMsg = "Removed $n duplicate(s)"
+        }
+        return n
+    }
+
     // ---------- plain exports ----------
 
     fun exportCsv(): String? {
@@ -1044,6 +1128,8 @@ class ClipStore private constructor(context: Context) {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val f = File(exportDir, "clipvault-backup-$stamp.cvault")
             f.writeText(out.toString())
+            lastBackupAt = System.currentTimeMillis()
+            save()
             awardEgg("export_1")
             f.absolutePath
         } catch (_: Throwable) {

@@ -57,6 +57,8 @@ sealed interface Route {
     data object ChangePin : Route
     data object HiddenPin : Route
     data object EggsLog : Route
+    data object Stats : Route
+    data object Duplicates : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -266,6 +268,8 @@ fun Shell(store: ClipStore, resumeTick: Int) {
                         is Route.ChangePin -> ChangePinScreen(store, onBack = { pop() })
                         is Route.HiddenPin -> HiddenPinScreen(store, onBack = { pop() })
                         is Route.EggsLog -> EggsLogScreen(store, onBack = { pop() })
+                        is Route.Stats -> StatsScreen(store, onBack = { pop() })
+                        is Route.Duplicates -> DuplicatesScreen(store, onBack = { pop() })
                         else -> {}
                     }
                 }

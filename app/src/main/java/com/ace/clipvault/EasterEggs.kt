@@ -145,7 +145,12 @@ object Eggs {
         Egg("zoom_img", "Zoom Lens", "Pinch-zoom into an image clip"),
         Egg("hidden_chip", "Secret Door", "Unlock hidden clips from the HIDDEN filter chip"),
         Egg("hint_tap", "Hint Reader", "Tap today's hint card"),
-        Egg("lp_hint", "Hold the Daily Hint", "Long-press today's hint card")
+        Egg("lp_hint", "Hold the Daily Hint", "Long-press today's hint card"),
+        Egg("search_history", "Search Squirrel", "Come back to a search you saved"),
+        Egg("label_1", "Colour Coder", "Put a colour label on a clip"),
+        Egg("stats_open", "Number Cruncher", "Open the vault stats screen"),
+        Egg("dupes_open", "Duplicate Hunter", "Open the duplicate finder"),
+        Egg("dupes_cleaned", "Tidy Vault", "Clean out a duplicate copy")
     )
 
     val funLines = listOf(

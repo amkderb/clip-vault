@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -208,7 +210,8 @@ fun KField(
     modifier: Modifier = Modifier,
     secret: Boolean = false,
     multiline: Boolean = false,
-    numeric: Boolean = false
+    numeric: Boolean = false,
+    onIme: (() -> Unit)? = null
 ) {
     OutlinedTextField(
         value = value,
@@ -217,7 +220,11 @@ fun KField(
         singleLine = !multiline,
         maxLines = if (multiline) 5 else 1,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+            imeAction = if (onIme != null) ImeAction.Search else ImeAction.Default
+        ),
+        keyboardActions = KeyboardActions(onSearch = { onIme?.invoke() }),
         textStyle = TextStyle(color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = C.Mint,

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -286,6 +287,18 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("One egg is featured every day with a hint. Found ones get scratched off the log.", color = C.Muted, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SectionTitle("VAULT TOOLS", color = C.Cyan)
+            KCard(accent = C.Cyan) {
+                Row(Modifier.fillMaxWidth()) {
+                    PGhostButton("STATS", modifier = Modifier.weight(1f), fg = C.Cyan) { onNav(Route.Stats) }
+                    Spacer(Modifier.width(8.dp))
+                    PGhostButton("DUPLICATES", modifier = Modifier.weight(1f), fg = C.Gold) { onNav(Route.Duplicates) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Stats: totals, categories, most used clip and last backup. Duplicates: copies of the same clip you can clean up.", color = C.Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -687,6 +700,153 @@ fun EggsLogScreen(store: ClipStore, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (ts != null) Text(ClipUtil.shortDate(ts), color = C.Dim, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { store.awardEgg("stats_open") }
+    val rev = store.rev
+    val clips = store.clips
+    val images = clips.count { it.imagePath != null }
+    val texts = clips.size - images
+    val favs = clips.count { it.favorite }
+    val pinned = clips.count { it.pinned }
+    val hidden = clips.count { it.hidden }
+    val tagCount = clips.sumOf { it.tags.size }
+    val uses = clips.sumOf { it.useCount }
+    val top = clips.maxByOrNull { it.useCount }
+    val dups = store.duplicateGroups().sumOf { it.size - 1 }
+    val oldest = clips.minByOrNull { it.createdAt }
+    val newest = clips.maxByOrNull { it.createdAt }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("VAULT STATS", onBack = onBack, right = "${clips.size} CLIPS")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            KCard(accent = C.Mint) {
+                SectionTitle("VAULT FILES", color = C.Mint)
+                Row(Modifier.fillMaxWidth()) {
+                    StatTile("CLIPS", "${clips.size}", C.Mint, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("TEXT", "$texts", C.Cyan, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("IMAGES", "$images", C.Violet, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    StatTile("FAVS", "$favs", C.Gold, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("PINNED", "$pinned", C.Gold, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("HIDDEN", "$hidden", C.Pink, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    StatTile("TAGS", "$tagCount", C.Lime, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("COPIES OUT", "$uses", C.Mint, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    StatTile("DUPLICATES", "$dups", C.Orange, Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Cyan) {
+                SectionTitle("CATEGORY BREAKDOWN", right = "BY COUNT", color = C.Cyan)
+                if (clips.isEmpty()) {
+                    Text("No clips yet", color = C.Muted, fontSize = 12.sp)
+                } else {
+                    for (cn in store.allCategoryNames()) {
+                        val n = clips.count { it.category == cn }
+                        if (n == 0) continue
+                        val col = CatColors.colorOf(cn, store.customCats)
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RankBadge(CatColors.rankOf(cn, store.customCats), col, 20)
+                            Spacer(Modifier.width(6.dp))
+                            Text(cn, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(78.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(2.dp)).background(C.Card2)) {
+                                Box(
+                                    Modifier.fillMaxWidth((n.toFloat() / clips.size).coerceIn(0.04f, 1f)).height(8.dp)
+                                        .background(col)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("$n", color = col, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Gold) {
+                SectionTitle("USAGE")
+                StatLine("Most used", if (top != null && top.useCount > 0) "${top.displayName()} ×${top.useCount}" else "Nothing copied out yet")
+                StatLine("Newest clip", newest?.let { ClipUtil.fullDate(it.createdAt) } ?: "-")
+                StatLine("Oldest clip", oldest?.let { ClipUtil.fullDate(it.createdAt) } ?: "-")
+                StatLine("Last backup", if (store.lastBackupAt > 0) ClipUtil.fullDate(store.lastBackupAt) else "Never - export one in Encrypted Backup")
+                StatLine("Recent searches", "${store.searchHistory.size} saved")
+                StatLine("Eggs found", "${store.eggsFound.size} / ${Eggs.total()}")
+                if (store.searchHistory.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    PGhostButton("CLEAR RECENT SEARCHES", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.clearSearchHistory() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(3.dp)).background(C.Card2)
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(3.dp)).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, color = color, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(label, color = C.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+    }
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = C.Muted, fontSize = 11.sp, modifier = Modifier.width(110.dp))
+        Text(value, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun DuplicatesScreen(store: ClipStore, onBack: () -> Unit) {
+    LaunchedEffect(Unit) { store.awardEgg("dupes_open") }
+    val rev = store.rev
+    val groups = store.duplicateGroups()
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("DUPLICATES", onBack = onBack, right = "${groups.size} GROUP(S)")
+        if (groups.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                VaultIcon(54)
+                Spacer(Modifier.height(8.dp))
+                Text("NO DUPLICATES", color = C.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Every clip in the vault is one of a kind", color = C.Muted, fontSize = 11.sp)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(groups.size) { gi ->
+                    val group = groups[gi]
+                    KCard(accent = C.Orange) {
+                        SectionTitle("SAME CLIP ×${group.size}", right = "KEEP ONE", color = C.Orange)
+                        for (c in group) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.displayName(), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${c.category} · ${ClipUtil.timeAgo(c.createdAt)} · used ${c.useCount}×", color = C.Muted, fontSize = 10.sp)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                SmallBtn("KEEP THIS", C.Mint) { store.removeDuplicatesInGroup(c.id, group.map { it.id }) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }

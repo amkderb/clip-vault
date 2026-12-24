@@ -18,6 +18,15 @@ Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vau
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
 
+## Version 1.2
+- Recent searches: the last 8 searches show as chips under the search box; tap one to search again, CLEAR RECENT wipes them (also in Stats)
+- Colour labels: give any clip one of 8 colours (or none); a colour dot shows on the card, and the label name shows in the clip
+- Date filter chip on the main list: ANY / TODAY / 7 DAYS / 30 DAYS
+- Stats screen (Settings > VAULT TOOLS > STATS): totals, category breakdown bars, most used clip, oldest/newest clip, last backup time, recent searches, eggs
+- Duplicate finder (Settings > VAULT TOOLS > DUPLICATES): groups copies of the same clip and lets you keep one and remove the rest
+- Last backup time recorded and shown in Stats
+- 5 new hidden eggs (144 total)
+
 ## Version 1.1
 - Fix: the recovery code screen now stays on screen after the PIN is confirmed so the code can actually be saved
 - Fix: tapping or long-pressing the daily hint card now washes the hint eggs

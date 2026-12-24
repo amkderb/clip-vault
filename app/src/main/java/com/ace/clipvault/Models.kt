@@ -35,7 +35,8 @@ data class Clip(
     var lastUsedAt: Long? = null,
     var useCount: Int = 0,
     var seenCount: Int = 1,
-    var hash: String = ""
+    var hash: String = "",
+    var label: Int = 0
 ) {
     fun displayName(): String {
         if (title.isNotBlank()) return title
@@ -70,6 +71,7 @@ data class Clip(
         o.put("useCount", useCount)
         o.put("seenCount", seenCount)
         o.put("hash", hash)
+        o.put("label", label)
         return o
     }
 
@@ -97,7 +99,8 @@ data class Clip(
                 lastUsedAt = if (o.has("lastUsedAt") && !o.isNull("lastUsedAt")) o.optLong("lastUsedAt") else null,
                 useCount = o.optInt("useCount", 0),
                 seenCount = o.optInt("seenCount", 1),
-                hash = o.optString("hash", "")
+                hash = o.optString("hash", ""),
+                label = o.optInt("label", 0)
             )
         }
     }
