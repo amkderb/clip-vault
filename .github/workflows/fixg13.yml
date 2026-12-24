@@ -1,0 +1,40 @@
+name: Fix Clip Vault 1.3 gauntlet script
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download the script
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/g13
+          gh release download latest --pattern gauntlet.sh --dir /tmp/g13 --clobber
+          ls -la /tmp/g13
+      - name: Put it in the repo
+        run: |
+          cp /tmp/g13/gauntlet.sh scripts/gauntlet.sh
+          cp /tmp/g13/gauntlet.sh .github/gauntlet.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/gauntlet.sh .github/gauntlet.sh
+          git commit -m "Clip Vault 1.3 gauntlet script fixes: chips, categories, bulk fav, trash, reminders [skip ci]"
+          git push origin HEAD:main
+      - name: Clean up
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete-asset latest gauntlet.sh -y || true
+          git rm --ignore-unmatch .github/workflows/fixg13.yml
+          git commit -m "Remove the temp gauntlet fix workflow [skip ci]" || true
+          git push origin HEAD:main || true
