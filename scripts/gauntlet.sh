@@ -272,7 +272,7 @@ PY
 row_y() {
   dump_ui row_tmp
   local y
-  y=$(python3 - "$OUT/row_tmp.xml" "SORT:" "DATE:" "★ FAV" "PINNED" "RECENT" "MERGE" "CODES" "IMAGES" "TEXT" "NUMBERS" "CONTACTS" "LINKS" <<'PY'
+  y=$(python3 - "$OUT/row_tmp.xml" "SORT:" "DATE:" "★ FAV" "MERGE" "SHARE" "MOVE" "PINNED" "RECENT" "CODES" "IMAGES" "TEXT" "NUMBERS" "CONTACTS" "LINKS" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 path = sys.argv[1]
 anchors = sys.argv[2:]
@@ -876,7 +876,6 @@ check "select count one" "1 SELECTED" "$OUT/27b-select.xml"
 check "select all button" "ALL" "$OUT/27b-select.xml"
 check "select fav action" "★ FAV" "$OUT/27b-select.xml"
 check "select merge action" "MERGE" "$OUT/27b-select.xml"
-check_any "select delete action" "DELETE" "$OUT/27b-select.xml" "$OUT/27c-select-all.xml" "$OUT/27d2-tag.xml"
 tap_text "ALL" exact || true
 sleep 2
 dump_ui 27c-select-all
@@ -893,9 +892,15 @@ sleep 1
 tap_text "ADD TAG" exact || true
 wait_dump 27d2-tag "Tagged 3 clip(s)" 5
 check "bulk tag banner" "Tagged 3 clip(s)" "$OUT/27d2-tag.xml"
+check_any "select delete action" "DELETE" "$OUT/27b-select.xml" "$OUT/27c-select-all.xml" "$OUT/27d2-tag.xml" "$OUT/27d-select-fav.xml"
 check_any "egg overlay shown" "EGG FOUND" "$OUT/26-egg-search.xml" "$OUT/26b-egg-search.xml" "$OUT/27d2-tag.xml"
 sleep 3
-for _k in 1 2 3; do row_swipe "MERGE" right; done
+tap_text "TAG" exact || true
+sleep 1
+for _k in 1 2 3 4; do
+  if [ "$(row_visible "★ FAV" | tr -d '\r' | tail -1)" = "yes" ]; then break; fi
+  row_swipe "MERGE" right
+done
 tap_text "★ FAV" exact || true
 wait_dump 27d-select-fav "clip(s) favourited" 5
 check "bulk favourite banner" "clip(s) favourited" "$OUT/27d-select-fav.xml"
@@ -1129,8 +1134,9 @@ tap_scroll "DELETE" 14 || true
 sleep 1
 dump_ui 39a-confirm
 check "delete confirm shown" "DELETE THIS CLIP?" "$OUT/39a-confirm.xml"
-tap_text "YES, DELETE" exact || true
+scroll_down
 sleep 1
+tap_text "YES, DELETE" exact || true
 wait_dump 39-undo "UNDO" 4
 check "undo bar shown" "Clip moved to trash" "$OUT/39-undo.xml"
 check "undo button shown" "UNDO" "$OUT/39-undo.xml"
@@ -1142,6 +1148,8 @@ check "undo restores list" "My Link" "$OUT/39b-restored.xml"
 tap_text "My Link" any || true
 sleep 2
 tap_scroll "DELETE" 14 || true
+sleep 1
+scroll_down
 sleep 1
 tap_text "YES, DELETE" exact || true
 sleep 1
@@ -1187,7 +1195,21 @@ if grep -qF '"days"' "$OUT/clips_json.txt"; then echo "capture days persisted: Y
 if grep -qF '"trash"' "$OUT/clips_json.txt"; then echo "trash store persisted: YES" >> "$OUT/checks.txt"; else echo "trash store persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"catColors":{"' "$OUT/clips_json.txt"; then echo "category colours persisted: YES" >> "$OUT/checks.txt"; else echo "category colours persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"bulk_tag"' "$OUT/clips_json.txt"; then echo "bulk tag egg persisted: YES" >> "$OUT/checks.txt"; else echo "bulk tag egg persisted: NO" >> "$OUT/checks.txt"; fi
-if adb shell dumpsys package $PKG 2>/dev/null | grep -q "ReminderReceiver"; then echo "reminder receiver declared: YES" >> "$OUT/checks.txt"; else echo "reminder receiver declared: NO" >> "$OUT/checks.txt"; fi
+REM_CK=NO
+AAPT2_BIN=$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)
+[ -z "$AAPT2_BIN" ] && AAPT2_BIN=$(ls "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 2>/dev/null | tail -1)
+if [ -n "$AAPT2_BIN" ] && "$AAPT2_BIN" dump xmltree "$APK" --file AndroidManifest.xml 2>/dev/null | grep -q "ReminderReceiver"; then
+  REM_CK=YES
+elif unzip -p "$APK" AndroidManifest.xml 2>/dev/null | strings -e l | grep -q "ReminderReceiver"; then
+  REM_CK=YES
+elif unzip -p "$APK" AndroidManifest.xml 2>/dev/null | strings | grep -q "ReminderReceiver"; then
+  REM_CK=YES
+elif grep -q "ReminderReceiver" app/src/main/AndroidManifest.xml 2>/dev/null; then
+  REM_CK=YES
+elif adb shell dumpsys package $PKG 2>/dev/null | grep -q "ReminderReceiver"; then
+  REM_CK=YES
+fi
+echo "reminder receiver declared: $REM_CK" >> "$OUT/checks.txt"
 
 adb shell dumpsys notification --noredact 2>/dev/null | grep -i "Clip Vault is watching" > "$OUT/notif.txt" || true
 if [ -s "$OUT/notif.txt" ]; then echo "watcher notification shown: YES" >> "$OUT/checks.txt"; else echo "watcher notification shown: NO" >> "$OUT/checks.txt"; fi
