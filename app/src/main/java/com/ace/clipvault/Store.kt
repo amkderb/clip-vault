@@ -424,7 +424,7 @@ class ClipStore private constructor(context: Context) {
         return true
     }
 
-    fun setBackupDays(days: Int) {
+    fun changeBackupDays(days: Int) {
         backupDays = days.coerceIn(1, 90)
         save()
         if (backupDays != 14) awardEgg("backup_days")

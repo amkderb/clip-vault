@@ -390,9 +390,9 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                 Text("REMIND EVERY", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    PChip("7 DAYS", store.backupDays == 7, C.Gold) { store.setBackupDays(7) }
-                    PChip("14 DAYS", store.backupDays == 14, C.Gold) { store.setBackupDays(14) }
-                    PChip("30 DAYS", store.backupDays == 30, C.Gold) { store.setBackupDays(30) }
+                    PChip("7 DAYS", store.backupDays == 7, C.Gold) { store.changeBackupDays(7) }
+                    PChip("14 DAYS", store.backupDays == 14, C.Gold) { store.changeBackupDays(14) }
+                    PChip("30 DAYS", store.backupDays == 30, C.Gold) { store.changeBackupDays(30) }
                 }
                 Spacer(Modifier.height(8.dp))
                 PGhostButton("ENCRYPTED BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { onNav(Route.Backup) }
