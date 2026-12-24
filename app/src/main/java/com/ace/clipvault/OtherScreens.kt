@@ -235,6 +235,19 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                         PChip("15 SEC", store.lockDelaySec == 15, C.Mint) { store.setLockDelay(15) }
                         PChip("30 SEC", store.lockDelaySec == 30, C.Mint) { store.setLockDelay(30) }
                         PChip("1 MIN", store.lockDelaySec == 60, C.Mint) { store.setLockDelay(60) }
+                        PChip("5 MIN", store.lockDelaySec == 300, C.Mint) { store.setLockDelay(300) }
+                        PChip("15 MIN", store.lockDelaySec == 900, C.Mint) { store.setLockDelay(900) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("AUTO-LOCK WHEN IDLE", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Locks the vault if it sits open with no taps for this long.", color = C.Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        PChip("OFF", store.idleLockMin == 0, C.Mint) { store.setIdleLock(0) }
+                        PChip("1M", store.idleLockMin == 1, C.Mint) { store.setIdleLock(1) }
+                        PChip("5M", store.idleLockMin == 5, C.Mint) { store.setIdleLock(5) }
+                        PChip("15M", store.idleLockMin == 15, C.Mint) { store.setIdleLock(15) }
                     }
                     Spacer(Modifier.height(4.dp))
                 }
@@ -319,7 +332,8 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
 
             SectionTitle("FEEDBACK")
             KCard {
-                SwitchRow("Vibration & sound on save", "Small buzz and beep when a clip lands", store.feedbackOn) { store.setFeedback(it) }
+                SwitchRow("Haptics (vibration)", "Small buzz when a clip lands or a button answers", store.feedbackOn) { store.setHaptics(it) }
+                SwitchRow("Sound on save", "Short beep when a clip lands", store.soundOn) { store.setSound(it) }
                 SwitchRow("Shake to save", "Shake the phone to save the current clipboard while the watcher runs", store.shakeOn) { store.setShake(it) }
                 SwitchRow("Pinned clip in notifications", "Show the pinned clip with a COPY button in the watcher notification", store.notifyPinned) { store.changeNotifyPinned(it) }
                 Spacer(Modifier.height(8.dp))
@@ -377,9 +391,11 @@ fun MoreScreen(store: ClipStore, onNav: (Route) -> Unit) {
                     PGhostButton("AUTO-TAG", modifier = Modifier.weight(1f), fg = C.Lime) { onNav(Route.AutoTag) }
                 }
                 Spacer(Modifier.height(6.dp))
+                PGhostButton("SNIPPETS (" + store.snippets.size + ")", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { onNav(Route.Snippets) }
+                Spacer(Modifier.height(6.dp))
                 PGhostButton("TRASH (" + store.trash.size + ")", modifier = Modifier.fillMaxWidth(), fg = C.Orange) { onNav(Route.Trash) }
                 Spacer(Modifier.height(6.dp))
-                Text("Stats: totals, categories, streak, most used clip and last backup. Duplicates: copies of the same clip you can clean up. Trash: deleted clips wait here for 30 days.", color = C.Muted, fontSize = 11.sp)
+                Text("Stats: totals, categories, streak, most used clip and last backup. Duplicates: copies of the same clip (and near-identical images) you can clean up. Snippets: reusable text you drop into a clip. Trash: deleted clips wait here for 30 days.", color = C.Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -451,6 +467,16 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
     var csvPath by remember { mutableStateOf("") }
     var txtPath by remember { mutableStateOf("") }
     var zipPath by remember { mutableStateOf("") }
+    var zipPw by remember { mutableStateOf("") }
+    var zipErr by remember { mutableStateOf("") }
+    var encZipPath by remember { mutableStateOf("") }
+    var zipReplace by remember { mutableStateOf(false) }
+    var encZipFile by remember { mutableStateOf<File?>(null) }
+    var encZipName by remember { mutableStateOf("") }
+    var settingsPath by remember { mutableStateOf("") }
+    var settingsRaw by remember { mutableStateOf("") }
+    var settingsName by remember { mutableStateOf("") }
+    var settingsMsg by remember { mutableStateOf("") }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null && expPath.isNotEmpty()) {
             try {
@@ -473,12 +499,12 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
             try {
                 val tmp = File(ctx.cacheDir, "cv_import.zip")
                 ctx.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
-                val n = store.importZip(tmp)
+                val n = store.importZip(tmp, zipReplace)
                 if (n == null) {
                     impErr = "Not a Clip Vault zip bundle"
                     impMsg = ""
                 } else {
-                    impMsg = "Imported $n clips from zip"
+                    impMsg = if (zipReplace) "Replaced the vault with $n clips" else "Imported $n clips from zip"
                     impErr = ""
                 }
                 try { tmp.delete() } catch (_: Throwable) {}
@@ -496,6 +522,31 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                 impMsg = ""
             } catch (_: Throwable) {
                 impErr = "Couldn't read that file"
+            }
+        }
+    }
+    val encZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val tmp = File(ctx.cacheDir, "cv_import_enc.cvzip")
+                ctx.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
+                encZipFile = tmp
+                encZipName = uri.lastPathSegment ?: "encrypted zip"
+                impErr = ""
+                impMsg = ""
+            } catch (_: Throwable) {
+                impErr = "Couldn't read that file"
+            }
+        }
+    }
+    val settingsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                settingsRaw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                settingsName = uri.lastPathSegment ?: "settings file"
+                settingsMsg = if (settingsRaw.isEmpty()) "That file is empty" else ""
+            } catch (_: Throwable) {
+                settingsMsg = "Couldn't read that file"
             }
         }
     }
@@ -602,15 +653,64 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     PGhostButton("SHARE ZIP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, zipPath, "application/zip", "Share ZIP") }
                 }
+                Spacer(Modifier.height(10.dp))
+                SectionTitle("ENCRYPTED ZIP", color = C.Gold)
+                Text("The same full zip (clips and image files) locked with a password, saved as a .cvzip. Nothing inside can be read without the password.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                KField(zipPw, { zipPw = it; zipErr = "" }, "Zip password (min 4)", "Zip password field", secret = true)
+                if (zipErr.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(zipErr, color = C.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                PButton("EXPORT ENCRYPTED ZIP", modifier = Modifier.fillMaxWidth()) {
+                    if (zipPw.length < 4) {
+                        zipErr = "Use at least 4 characters"
+                    } else {
+                        val p = store.exportZipEncrypted(zipPw)
+                        if (p == null) zipErr = "Couldn't write the encrypted zip" else { encZipPath = p; zipErr = "" }
+                    }
+                }
+                if (encZipPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved ENCRYPTED ZIP: " + File(encZipPath).name, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    PGhostButton("SHARE ENCRYPTED ZIP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, encZipPath, "application/octet-stream", "Share encrypted zip") }
+                }
             }
             Spacer(Modifier.height(12.dp))
             KCard(accent = C.Gold) {
                 SectionTitle("IMPORT")
-                Text("Pick a Clip Vault .cvault backup and enter its password. Clips merge into this vault; nothing already here is deleted.", color = C.Muted, fontSize = 11.sp)
+                Text("Pick a Clip Vault .cvault backup, .zip bundle or .cvzip and enter its password. MERGE adds to this vault; REPLACE clears this vault first (old clips go to Trash).", color = C.Muted, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PChip("MERGE", !zipReplace, C.Mint) { zipReplace = false }
+                    PChip("REPLACE", zipReplace, C.Danger) { zipReplace = true }
+                }
+                Spacer(Modifier.height(4.dp))
                 PGhostButton("CHOOSE BACKUP FILE", modifier = Modifier.fillMaxWidth()) { picker.launch(arrayOf("*/*")) }
                 Spacer(Modifier.height(6.dp))
                 PGhostButton("CHOOSE ZIP BUNDLE", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { zipPicker.launch(arrayOf("*/*")) }
+                Spacer(Modifier.height(6.dp))
+                PGhostButton("CHOOSE ENCRYPTED ZIP", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { encZipPicker.launch(arrayOf("*/*")) }
+                if (encZipName.isNotEmpty() && encZipFile != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Encrypted zip: $encZipName", color = C.Mint, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    KField(impPw, { impPw = it; impErr = "" }, "Backup password", "Import password field", secret = true)
+                    Spacer(Modifier.height(8.dp))
+                    PButton("IMPORT ENCRYPTED ZIP", modifier = Modifier.fillMaxWidth()) {
+                        val n = store.importEncryptedZip(encZipFile!!, impPw, zipReplace)
+                        if (n == null) {
+                            impErr = "Wrong password or not a Clip Vault encrypted zip"
+                        } else {
+                            impMsg = if (zipReplace) "Replaced the vault with $n clips" else "Imported $n clips from encrypted zip"
+                            impErr = ""
+                            encZipFile = null
+                            encZipName = ""
+                        }
+                    }
+                }
                 if (importName.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text("File: $importName", color = C.Mint, fontSize = 11.sp)
@@ -637,6 +737,88 @@ fun BackupScreen(store: ClipStore, onBack: () -> Unit) {
                     Text(impMsg, color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Cyan) {
+                SectionTitle("SETTINGS BACKUP", color = C.Cyan)
+                Text("Save your settings (theme, lock options, haptics, auto-tag rules, snippets, smart folders, categories) as a small JSON file. It holds no clips and no PINs.", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                PButton("EXPORT SETTINGS JSON", modifier = Modifier.fillMaxWidth()) {
+                    val p = store.exportSettingsJson()
+                    if (p == null) store.lastMsg = "Couldn't write settings" else settingsPath = p
+                }
+                if (settingsPath.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Saved SETTINGS: " + File(settingsPath).name, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    PGhostButton("SHARE SETTINGS JSON", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { shareFile(ctx, store, settingsPath, "application/json", "Share settings") }
+                }
+                Spacer(Modifier.height(8.dp))
+                PGhostButton("CHOOSE SETTINGS FILE", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { settingsPicker.launch(arrayOf("*/*")) }
+                if (settingsName.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("File: $settingsName", color = C.Mint, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    PButton("IMPORT SETTINGS", modifier = Modifier.fillMaxWidth()) {
+                        if (store.importSettingsJson(settingsRaw)) {
+                            settingsMsg = "Settings imported"
+                            settingsRaw = ""
+                        } else {
+                            settingsMsg = "Not a Clip Vault settings file"
+                        }
+                    }
+                }
+                if (settingsMsg.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(settingsMsg, color = if (settingsMsg.startsWith("Settings imported")) C.Mint else C.Danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SnippetsScreen(store: ClipStore, onBack: () -> Unit) {
+    val rev = store.rev
+    var name by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        ScreenHeader("SNIPPETS", onBack = onBack, right = "${store.snippets.size} TEMPLATE(S)")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            KCard(accent = C.Cyan) {
+                SectionTitle("NEW SNIPPET", color = C.Cyan)
+                Text("Reusable text you can drop into any clip with one tap (address, signature, code block, reply you type a lot).", color = C.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                KField(name, { name = it }, "Snippet name", "Snippet name field")
+                Spacer(Modifier.height(6.dp))
+                KField(text, { text = it }, "Snippet text", "Snippet text field", multiline = true)
+                Spacer(Modifier.height(8.dp))
+                PButton("ADD SNIPPET", modifier = Modifier.fillMaxWidth()) {
+                    if (store.addSnippet(name, text)) {
+                        name = ""
+                        text = ""
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SectionTitle("ACTIVE SNIPPETS", right = "TAP IN A CLIP", color = C.Cyan)
+            if (store.snippets.isEmpty()) {
+                KCard { Text("No snippets yet. Add one above, then open any clip and tap its chip under SNIPPETS.", color = C.Muted, fontSize = 12.sp) }
+            } else {
+                for ((i, sn) in store.snippets.toList().withIndex()) {
+                    KCard(accent = C.Cyan) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sn.name, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(sn.text.replace("\n", " "), color = C.Muted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            SmallBtn("REMOVE", C.Danger) { store.removeSnippet(i) }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+            }
+            Text("Snippets stay on this phone with the vault. Up to 20 are kept.", color = C.Dim, fontSize = 10.sp)
         }
     }
 }
@@ -942,6 +1124,30 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                 Text("Clips saved each day · $weekTotal in the last week", color = C.Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
+            KCard(accent = C.Gold) {
+                val ranked = store.allCategoryNames().map { name -> name to clips.count { c -> c.category == name } }.filter { it.second > 0 }.sortedByDescending { it.second }.take(5)
+                SectionTitle("TOP CATEGORIES", right = "BY SHARE", color = C.Gold)
+                if (ranked.isEmpty()) {
+                    Text("No clips yet", color = C.Muted, fontSize = 12.sp)
+                } else {
+                    for ((cn, n) in ranked) {
+                        val col = CatColors.colorOf(cn, store.customCats)
+                        val pct = if (clips.isNotEmpty()) Math.round(n * 100f / clips.size) else 0
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(cn, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(78.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(2.dp)).background(C.Card2)) {
+                                Box(
+                                    Modifier.fillMaxWidth((n.toFloat() / clips.size.coerceAtLeast(1)).coerceIn(0.05f, 1f)).height(10.dp)
+                                        .background(col)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("$pct%", color = col, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             KCard(accent = C.Cyan) {
                 SectionTitle("CATEGORY BREAKDOWN", right = "BY COUNT", color = C.Cyan)
                 if (clips.isEmpty()) {
@@ -986,6 +1192,19 @@ fun StatsScreen(store: ClipStore, onBack: () -> Unit) {
                 if (store.savedFilters.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     PGhostButton("CLEAR SAVED SEARCHES", modifier = Modifier.fillMaxWidth(), fg = C.Danger) { store.clearSavedFilters() }
+                }
+                if (store.smartFolders.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("SAVED SMART FOLDERS", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    for (f in store.smartFolders.toList()) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.name, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("search \"" + f.query + "\" · " + f.filter, color = C.Muted, fontSize = 10.sp)
+                            }
+                            SmallBtn("REMOVE", C.Danger) { store.removeSmartFolder(f.name) }
+                        }
+                    }
                 }
             }
         }

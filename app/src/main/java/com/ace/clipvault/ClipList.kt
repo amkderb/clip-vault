@@ -105,6 +105,8 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
     var askHidden by remember { mutableStateOf(false) }
     var hiddenPin by remember { mutableStateOf("") }
     var hiddenErr by remember { mutableStateOf("") }
+    var folderOpen by remember { mutableStateOf(false) }
+    var folderName by remember { mutableStateOf("") }
 
     // visible clips
     val dayCal = java.util.Calendar.getInstance()
@@ -339,9 +341,56 @@ fun ClipListScreen(store: ClipStore, onOpen: (String) -> Unit, onQuickNote: () -
                     })
                     Spacer(Modifier.width(4.dp))
                     PGhostButton("SAVE", fg = C.Gold, onClick = { store.addSavedFilter(query) })
+                } else {
+                    Spacer(Modifier.width(4.dp))
+                    PGhostButton("＋ FOLDER", fg = C.Gold, onClick = { folderOpen = !folderOpen })
                 }
             }
             Spacer(Modifier.height(6.dp))
+
+            if (folderOpen) {
+                KCard(accent = C.Gold) {
+                    SectionTitle("SMART FOLDER", right = "SAVES THE VIEW", color = C.Gold)
+                    KField(folderName, { folderName = it }, "Smart folder name", "Smart folder name field")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Saves: " + buildString {
+                            if (query.isNotBlank()) append("search \"$query\" ")
+                            if (filter != "ALL") append("filter $filter ")
+                            if (dateFilter != 0) append("date ${DATE_LABELS[dateFilter]} ")
+                            if (isEmpty()) append("the whole vault")
+                        },
+                        color = C.Muted, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        PButton("SAVE FOLDER", modifier = Modifier.weight(1f)) {
+                            if (store.addSmartFolder(folderName, query, filter, dateFilter)) {
+                                folderName = ""
+                                folderOpen = false
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PGhostButton("CANCEL", modifier = Modifier.weight(1f)) { folderOpen = false; folderName = "" }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (query.isBlank() && store.smartFolders.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Text("FOLDERS", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(end = 8.dp))
+                    for (f in store.smartFolders) {
+                        PChip("\u25B8 " + f.name, false, C.Cyan) {
+                            query = f.query
+                            filter = f.filter
+                            dateFilter = f.dateFilter.coerceIn(0, DATE_LABELS.size - 1)
+                            store.lastMsg = "Smart folder: " + f.name
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
 
             // Recent searches + saved searches
             if (query.isBlank() && (store.searchHistory.isNotEmpty() || store.lastClearedSearches.isNotEmpty() || store.savedFilters.isNotEmpty())) {

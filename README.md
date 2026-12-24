@@ -13,10 +13,23 @@ Everything you copy, kept forever. A Solo Leveling "System" themed clipboard vau
 - Image clips: thumbnails in the list, big preview in the clip with pinch-zoom and drag
 - Smart actions: clean/open link, dial, WhatsApp, SMS, email, open address in maps, QR maker, QR scan in images, append clipboard
 - Home-screen widgets: the 3-clip list (with COPY PINNED) and a 1-clip mini, both resizable; Quick Settings tile, static shortcuts, pinned clip in the notification shade, quick note from the notification
-- 164 hidden easter eggs with one daily hint and a log in settings
+- 172 hidden easter eggs with one daily hint and a log in settings
 - No internet permission, no account, no Google Play, phone only
 
 Package `com.ace.clipvault`, Kotlin + Compose Material3, minSdk 26, targetSdk 35.
+
+## Version 1.7
+- Smart folders: save the current view (search + category/filter + date range) as a named folder chip on the clip list; remove them in Stats
+- Quick snippet templates: Settings > VAULT TOOLS > SNIPPETS stores reusable text; open any text clip and tap a snippet chip under SNIPPETS to append it
+- Encrypted zip export: the full zip bundle (clips and image files) locked with a password as a .cvzip, and import it back with the same password
+- Zip import choice: MERGE (default) adds to the vault, REPLACE clears the vault first (old clips go to Trash)
+- Similar-image duplicates: SIMILAR in the duplicate finder now groups near-identical images by perceptual hash (small visual differences still count as copies)
+- Auto-lock when idle: OFF / 1 / 5 / 15 minutes with no taps locks the vault; lock-after-leaving gains 5 MIN and 15 MIN options
+- Settings backup JSON: export and import your settings (theme, lock options, haptics, auto-tag rules, snippets, smart folders, categories) with no clips and no PINs
+- Separate Haptics and Sound switches
+- Stats gains a TOP CATEGORIES chart (top five by share %)
+- Direct-share target: Clip Vault offers "Save to Clip Vault" straight from the Android share sheet chooser on phones that support direct share
+- 8 new hidden eggs (172 total)
 
 ## Version 1.6
 - Fixed a leak: a sensitive (masked) clip no longer shows its raw text in the EDIT TEXT box before REVEAL; the EDIT TEXT card and the TEXT TOOLS card stay hidden while the clip is still masked

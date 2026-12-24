@@ -170,7 +170,15 @@ object Eggs {
         Egg("timeline_open", "History Line", "Open the clip timeline"),
         Egg("saved_filter", "Search Saver", "Save a search you use"),
         Egg("pin_lockout", "Locked Out", "Get paused after too many wrong PINs"),
-        Egg("backup_days", "Backup Planner", "Change how often the backup reminder shows")
+        Egg("backup_days", "Backup Planner", "Change how often the backup reminder shows"),
+        Egg("snippet_add", "Snippet Maker", "Save a reusable text snippet"),
+        Egg("snippet_use", "Snippet Dropper", "Drop a snippet into a clip"),
+        Egg("smart_folder", "Folder Keeper", "Save a view as a smart folder"),
+        Egg("zip_encrypted", "Locked Bundle", "Export the full zip locked with a password"),
+        Egg("settings_export", "Settings Keeper", "Export your settings as a JSON file"),
+        Egg("settings_import", "Settings Mover", "Import a settings JSON file"),
+        Egg("idle_lock_on", "Idle Guardian", "Turn on auto-lock when idle"),
+        Egg("haptics_toggle", "Haptics Switch", "Flip the haptics toggle")
     )
 
     val funLines = listOf(

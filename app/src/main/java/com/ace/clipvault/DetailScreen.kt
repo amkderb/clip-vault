@@ -427,6 +427,25 @@ fun DetailScreen(store: ClipStore, clipId: String, onBack: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
             }
 
+            // snippets (reusable text templates)
+            if (clip.imagePath == null && !(clip.isMaskedNow() && !revealed)) {
+                KCard(accent = C.Cyan) {
+                    SectionTitle("SNIPPETS", right = if (store.snippets.isEmpty()) "NONE YET" else "${store.snippets.size} READY", color = C.Cyan)
+                    if (store.snippets.isEmpty()) {
+                        Text("Add reusable text templates in Settings > VAULT TOOLS > SNIPPETS, then drop one into a clip with a tap.", color = C.Muted, fontSize = 11.sp)
+                    } else {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                            for ((si, sn) in store.snippets.toList().withIndex()) {
+                                PChip(sn.name, false, C.Cyan) { store.insertSnippet(clip.id, si) }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Tap a snippet to append its text to this clip.", color = C.Muted, fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             // reminder
             KCard(accent = C.Violet) {
                 SectionTitle("REMIND ME", color = C.Violet)

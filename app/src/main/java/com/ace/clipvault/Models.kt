@@ -1,5 +1,6 @@
 package com.ace.clipvault
 
+import android.graphics.Bitmap
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +39,7 @@ data class Clip(
     var useCount: Int = 0,
     var seenCount: Int = 1,
     var hash: String = "",
+    var phash: String = "",
     var label: Int = 0
 ) {
     fun displayName(): String {
@@ -73,6 +75,7 @@ data class Clip(
         o.put("useCount", useCount)
         o.put("seenCount", seenCount)
         o.put("hash", hash)
+        if (phash.isNotEmpty()) o.put("phash", phash)
         o.put("label", label)
         return o
     }
@@ -102,6 +105,7 @@ data class Clip(
                 useCount = o.optInt("useCount", 0),
                 seenCount = o.optInt("seenCount", 1),
                 hash = o.optString("hash", ""),
+                phash = o.optString("phash", ""),
                 label = o.optInt("label", 0)
             )
         }
@@ -223,5 +227,58 @@ object ClipUtil {
     fun sha256(s: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         return md.digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    // 64-bit difference hash for finding near-identical images
+    fun dHash(bmp: Bitmap): String {
+        return try {
+            val small = Bitmap.createScaledBitmap(bmp, 9, 8, true)
+            val bits = StringBuilder()
+            for (y in 0 until 8) {
+                val row = IntArray(9)
+                small.getPixels(row, 0, 9, 0, y, 9, 1)
+                for (x in 0 until 8) {
+                    val g1 = gray(row[x])
+                    val g2 = gray(row[x + 1])
+                    bits.append(if (g2 > g1) '1' else '0')
+                }
+            }
+            if (small !== bmp) small.recycle()
+            val out = StringBuilder()
+            for (i in 0 until 16) {
+                var v = 0
+                for (j in 0 until 4) {
+                    v = v shl 1
+                    if (bits[i * 4 + j] == '1') v = v or 1
+                }
+                out.append(Integer.toHexString(v))
+            }
+            out.toString()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun gray(px: Int): Int {
+        val r = (px shr 16) and 0xFF
+        val g = (px shr 8) and 0xFF
+        val b = px and 0xFF
+        return (r * 299 + g * 587 + b * 114) / 1000
+    }
+
+    fun hammingHex(a: String, b: String): Int {
+        if (a.length != b.length || a.isEmpty()) return 64
+        var d = 0
+        for (i in a.indices) {
+            val x = Character.digit(a[i], 16)
+            val y = Character.digit(b[i], 16)
+            if (x < 0 || y < 0) return 64
+            var z = x xor y
+            while (z != 0) {
+                d += z and 1
+                z = z shr 1
+            }
+        }
+        return d
     }
 }

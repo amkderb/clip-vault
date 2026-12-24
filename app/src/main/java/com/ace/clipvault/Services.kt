@@ -10,9 +10,12 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -21,7 +24,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.os.Bundle
 import android.os.Looper
+import android.service.chooser.ChooserTarget
+import android.service.chooser.ChooserTargetService
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.view.accessibility.AccessibilityEvent
@@ -494,5 +500,18 @@ class BootReceiver : BroadcastReceiver() {
             if (store.hasVault && store.watchOn) WatcherCtl.start(context)
             store.rescheduleReminders()
         }
+    }
+}
+
+@Suppress("DEPRECATION")
+class ClipShareTargetService : ChooserTargetService() {
+    override fun onGetChooserTargets(targetActivityName: ComponentName?, matchedIntentFilter: IntentFilter?): MutableList<ChooserTarget> {
+        val out = mutableListOf<ChooserTarget>()
+        try {
+            val icon = Icon.createWithResource(this, R.mipmap.ic_launcher)
+            out.add(ChooserTarget("Save to Clip Vault", icon, 1f, ComponentName(this, MainActivity::class.java), Bundle.EMPTY))
+        } catch (_: Throwable) {
+        }
+        return out
     }
 }

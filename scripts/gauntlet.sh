@@ -1002,6 +1002,13 @@ check "more accessibility button" "OPEN ACCESSIBILITY SETTINGS" "$OUT/29-more.xm
 check "more tile button" "QUICK SETTINGS TILE" "$OUT/29-more.xml"
 scroll_down
 sleep 1
+tap_text "5M" exact || true
+wait_dump 29-idle "Auto-locks after 5 min idle" 4
+check "idle autolock banner" "Auto-locks after 5 min idle" "$OUT/29-idle.xml"
+scroll_top
+sleep 1
+scroll_down
+sleep 1
 dump_ui 29b-more
 scroll_down
 sleep 1
@@ -1021,8 +1028,14 @@ dump_ui 29g-more
 scroll_down
 sleep 1
 dump_ui 29h-more
-MORE_XMLS="$OUT/29-more.xml $OUT/29b-more.xml $OUT/29c-more.xml $OUT/29d-more.xml $OUT/29e-more.xml $OUT/29f-more.xml $OUT/29g-more.xml $OUT/29h-more.xml"
-check_any "more feedback toggle" "Vibration &amp; sound on save" $MORE_XMLS
+scroll_down
+sleep 1
+dump_ui 29i-more
+scroll_down
+sleep 1
+dump_ui 29j-more
+MORE_XMLS="$OUT/29-more.xml $OUT/29b-more.xml $OUT/29c-more.xml $OUT/29d-more.xml $OUT/29e-more.xml $OUT/29f-more.xml $OUT/29g-more.xml $OUT/29h-more.xml $OUT/29i-more.xml $OUT/29j-more.xml"
+check_any "more haptics toggle" "Haptics (vibration)" $MORE_XMLS
 check_any "more shake toggle" "Shake to save" $MORE_XMLS
 check_any "more pinned notif toggle" "Pinned clip in notifications" $MORE_XMLS
 check_any "more eggs found label" "EGGS FOUND" $MORE_XMLS
@@ -1043,12 +1056,16 @@ check_any "more appearance section" "APPEARANCE" $MORE_XMLS
 check_any "more text size setting" "TEXT SIZE" $MORE_XMLS
 check_any "more compact cards switch" "Compact cards" $MORE_XMLS
 check_any "more image quality setting" "IMAGE QUALITY" $MORE_XMLS
-check_any "more version" "CLIP VAULT v1.6" $MORE_XMLS
+check_any "more sound toggle" "Sound on save" $MORE_XMLS
+check_any "more idle autolock label" "AUTO-LOCK WHEN IDLE" $MORE_XMLS
+check_any "more idle 5m chip" "5M" $MORE_XMLS
+check_any "more snippets button" "SNIPPETS (" $MORE_XMLS
+check_any "more version" "CLIP VAULT v1.7" $MORE_XMLS
 
 # stats screen
 scroll_top
 sleep 1
-tap_scroll "STATS" 7 || true
+tap_scroll "STATS" 10 || true
 sleep 2
 shot 37-stats 1
 dump_ui 37-stats
@@ -1066,7 +1083,10 @@ dump_ui 37d-stats
 scroll_down
 sleep 1
 dump_ui 37e-stats
-STATS_XMLS="$OUT/37-stats.xml $OUT/37b-stats.xml $OUT/37c-stats.xml $OUT/37d-stats.xml $OUT/37e-stats.xml"
+scroll_down
+sleep 1
+dump_ui 37f-stats
+STATS_XMLS="$OUT/37-stats.xml $OUT/37b-stats.xml $OUT/37c-stats.xml $OUT/37d-stats.xml $OUT/37e-stats.xml $OUT/37f-stats.xml"
 check_any "stats category breakdown" "CATEGORY BREAKDOWN" $STATS_XMLS
 check_any "stats usage card" "USAGE" $STATS_XMLS
 check_any "stats last backup line" "Last backup" $STATS_XMLS
@@ -1076,6 +1096,8 @@ check_any "stats best streak tile" "BEST STREAK" $STATS_XMLS
 check_any "stats last 7 days card" "LAST 7 DAYS" $STATS_XMLS
 check_any "stats week average" "AVG" $STATS_XMLS
 check_any "stats saved searches line" "Saved searches" $STATS_XMLS
+check_any "stats top categories card" "TOP CATEGORIES" $STATS_XMLS
+check_any "stats top categories share" "%" $STATS_XMLS
 scroll_top
 sleep 1
 tap_text "← BACK" exact || true
@@ -1084,7 +1106,7 @@ sleep 2
 # duplicates screen
 scroll_top
 sleep 1
-tap_scroll "DUPLICATES" 7 || true
+tap_scroll "DUPLICATES" 10 || true
 sleep 2
 dump_ui 38-dupes
 check "dupes title" "DUPLICATES" "$OUT/38-dupes.xml"
@@ -1103,7 +1125,7 @@ sleep 2
 # auto-tag rules screen
 scroll_top
 sleep 1
-tap_scroll "AUTO-TAG" 9 || true
+tap_scroll "AUTO-TAG" 13 || true
 sleep 2
 dump_ui 38c-autotag
 check "autotag screen title" "AUTO-TAG RULES" "$OUT/38c-autotag.xml"
@@ -1139,10 +1161,34 @@ unlock_if_locked
 wait_dump 38e-autotag-hit "QUEST: NEW CLIP SAVED" 5
 check "autotag clip saved banner" "QUEST: NEW CLIP SAVED" "$OUT/38e-autotag-hit.xml"
 
+# snippets screen
+scroll_top
+sleep 1
+tap_scroll "SNIPPETS (" 13 || true
+sleep 2
+dump_ui 38h-snippets
+check "snippets screen title" "SNIPPETS" "$OUT/38h-snippets.xml"
+check "snippets new card" "NEW SNIPPET" "$OUT/38h-snippets.xml"
+type_in_field "Snippet name field" "sig" 3
+type_in_field "Snippet text field" "Sent%sfrom%sClip%sVault" 3
+sleep 1
+if ! tap_text "ADD SNIPPET" exact; then
+  scroll_down
+  sleep 1
+  tap_scroll "ADD SNIPPET" 2 || true
+fi
+wait_dump 38i-snippet-added "Snippet saved" 5
+check "snippet saved banner" "Snippet saved" "$OUT/38i-snippet-added.xml"
+check "snippet listed" "sig" "$OUT/38i-snippet-added.xml"
+scroll_top
+sleep 1
+tap_text "← BACK" exact || true
+sleep 2
+
 # timeline screen
 scroll_top
 sleep 1
-tap_scroll "TIMELINE" 9 || true
+tap_scroll "TIMELINE" 13 || true
 sleep 2
 shot 38f-timeline 1
 dump_ui 38f-timeline
@@ -1152,36 +1198,71 @@ check "timeline entry shown" "milk and cookies" "$OUT/38f-timeline.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
+# snippet dropped into a clip + smart folder saved from the clip list
+tap_text "CLIPS" exact || true
+sleep 2
+tap_text "BUY MILK AND BREAD" any || true
+sleep 2
+scroll_top
+sleep 1
+tap_scroll "sig" 14 || true
+wait_dump 38j-snippet-use "Snippet inserted" 5
+check "snippet inserted banner" "Snippet inserted" "$OUT/38j-snippet-use.xml"
+scroll_top
+sleep 1
+dump_ui 38k-snippet-text
+check "snippet text in clip" "Sent from Clip Vault" "$OUT/38k-snippet-text.xml"
+tap_text "← BACK" exact || true
+sleep 2
+tap_scroll_any "FOLDER" 3 || true
+sleep 1
+dump_ui 41a-folder
+check "smart folder card" "SMART FOLDER" "$OUT/41a-folder.xml"
+type_in_field "Smart folder name field" "favs" 3
+sleep 1
+if ! tap_text "SAVE FOLDER" exact; then
+  scroll_down
+  sleep 1
+  tap_scroll "SAVE FOLDER" 2 || true
+fi
+wait_dump 41b-folder-saved "Smart folder saved" 5
+check "smart folder saved banner" "Smart folder saved" "$OUT/41b-folder-saved.xml"
+check "smart folder chip shown" "FOLDERS" "$OUT/41b-folder-saved.xml"
+scroll_top
+sleep 1
+tap_text "MORE" exact || true
+sleep 2
+
 # backup reminder interval
 scroll_top
 sleep 1
-tap_scroll "30 DAYS" 9 || true
+tap_scroll "30 DAYS" 13 || true
 wait_dump 38g-backupdays "Backup reminder every 30 days" 5
 check "backup interval banner" "Backup reminder every 30 days" "$OUT/38g-backupdays.xml"
 
 # theme switch (persisted as theme 2 = SHADOW)
 scroll_top
 sleep 1
-tap_text "SHADOW" exact || true
+tap_scroll "SHADOW" 6 || true
 wait_dump 29t-theme "Theme: SHADOW" 5
 check "theme switch banner" "Theme: SHADOW" "$OUT/29t-theme.xml"
 
 scroll_top
 sleep 1
-tap_scroll "EGGS LOG" 7 || true
+tap_scroll "EGGS LOG" 10 || true
 sleep 2
 shot 30-eggs 1
 dump_ui 30-eggs
 check "eggs log header" "EGGS" "$OUT/30-eggs.xml"
 check "eggs log hint" "EGG OF THE DAY" "$OUT/30-eggs.xml"
 check "eggs log locked slots" "???" "$OUT/30-eggs.xml"
-check "eggs log found count" "/164" "$OUT/30-eggs.xml"
+check "eggs log found count" "/172" "$OUT/30-eggs.xml"
 tap_text "← BACK" exact || true
 sleep 2
 
 scroll_top
 sleep 1
-tap_scroll "ENCRYPTED BACKUP" 8 || true
+tap_scroll "ENCRYPTED BACKUP" 12 || true
 sleep 2
 dump_ui 31-backup
 check "backup title" "ENCRYPTED BACKUP" "$OUT/31-backup.xml"
@@ -1239,10 +1320,39 @@ if [ -n "$ZFN" ]; then
 else
   echo "zip has PK header: NO" >> "$OUT/checks.txt"
 fi
+type_in_field "Zip password field" "testpass2" 6
+sleep 1
+tap_scroll "EXPORT ENCRYPTED ZIP" 4 || true
+wait_dump 32g-enczip "Saved ENCRYPTED ZIP:" 6
+check "encrypted zip saved" "Saved ENCRYPTED ZIP:" "$OUT/32g-enczip.xml"
+check "encrypted zip share" "SHARE ENCRYPTED ZIP" "$OUT/32g-enczip.xml"
+adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/export_ls.txt" || true
+if grep -q "clipvault-full-.*\.cvzip" "$OUT/export_ls.txt"; then echo "encrypted zip file written: YES" >> "$OUT/checks.txt"; else echo "encrypted zip file written: NO" >> "$OUT/checks.txt"; fi
+EZFN=$(tr -d '\r' < "$OUT/export_ls.txt" | grep -m1 'clipvault-full-.*\.cvzip' || true)
+if [ -n "$EZFN" ]; then adb shell run-as $PKG cat "files/export/$EZFN" > "$OUT/enczip_file.txt" 2>/dev/null || true; fi
+check_not "encrypted zip hides clips" "example.com" "$OUT/enczip_file.txt"
+if grep -qF '"ct"' "$OUT/enczip_file.txt"; then echo "encrypted zip has ciphertext: YES" >> "$OUT/checks.txt"; else echo "encrypted zip has ciphertext: NO" >> "$OUT/checks.txt"; fi
 scroll_down
 sleep 1
 dump_ui 32f-import
 check_any "import zip button" "CHOOSE ZIP BUNDLE" "$OUT/32e-zip.xml" "$OUT/32f-import.xml"
+check_any "import merge chip" "MERGE" "$OUT/32f-import.xml" "$OUT/32g-enczip.xml" "$OUT/32h-settingsjson.xml"
+check_any "import replace chip" "REPLACE" "$OUT/32f-import.xml" "$OUT/32g-enczip.xml" "$OUT/32h-settingsjson.xml"
+check_any "import encrypted zip button" "CHOOSE ENCRYPTED ZIP" "$OUT/32f-import.xml" "$OUT/32g-enczip.xml" "$OUT/32h-settingsjson.xml"
+scroll_down
+sleep 1
+dump_ui 32h-settingsjson
+check_any "settings backup card" "SETTINGS BACKUP" "$OUT/32f-import.xml" "$OUT/32h-settingsjson.xml"
+tap_scroll "EXPORT SETTINGS JSON" 5 || true
+wait_dump 32i-settings-export "Saved SETTINGS:" 5
+check "settings export text" "Saved SETTINGS:" "$OUT/32i-settings-export.xml"
+check "settings export banner" "Settings exported" "$OUT/32i-settings-export.xml"
+adb shell run-as $PKG ls files/export 2>/dev/null | tr -d '\r' > "$OUT/export_ls.txt" || true
+if grep -q "clipvault-settings-.*\.json" "$OUT/export_ls.txt"; then echo "settings json written: YES" >> "$OUT/checks.txt"; else echo "settings json written: NO" >> "$OUT/checks.txt"; fi
+SJFN=$(tr -d '\r' < "$OUT/export_ls.txt" | grep -m1 'clipvault-settings-.*\.json' || true)
+if [ -n "$SJFN" ]; then adb shell run-as $PKG cat "files/export/$SJFN" > "$OUT/settings_json.txt" 2>/dev/null || true; fi
+if grep -qF '"app":"clipvault-settings"' "$OUT/settings_json.txt"; then echo "settings json valid: YES" >> "$OUT/checks.txt"; else echo "settings json valid: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"pinHash"' "$OUT/settings_json.txt"; then echo "settings json has no pin: NO" >> "$OUT/checks.txt"; else echo "settings json has no pin: YES" >> "$OUT/checks.txt"; fi
 scroll_top
 sleep 1
 tap_text "← BACK" exact || true
@@ -1251,7 +1361,7 @@ sleep 2
 # lock / wrong pin / unlock
 scroll_top
 sleep 1
-tap_scroll "LOCK NOW" 7 || true
+tap_scroll "LOCK NOW" 10 || true
 sleep 2
 shot 33-lock 1
 dump_ui 33-lock
@@ -1356,6 +1466,17 @@ if grep -qF '"savedFilters":["milk"' "$OUT/clips_json.txt"; then echo "saved fil
 if grep -qF '"autoTags":' "$OUT/clips_json.txt" && grep -qF '"keyword":"milk"' "$OUT/clips_json.txt"; then echo "auto-tag rule persisted: YES" >> "$OUT/checks.txt"; else echo "auto-tag rule persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"food"' "$OUT/clips_json.txt"; then echo "auto-tag applied: YES" >> "$OUT/checks.txt"; else echo "auto-tag applied: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"backupDays":30' "$OUT/clips_json.txt"; then echo "backup interval persisted: YES" >> "$OUT/checks.txt"; else echo "backup interval persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"smartFolders":[{"name":"favs"' "$OUT/clips_json.txt"; then echo "smart folder persisted: YES" >> "$OUT/checks.txt"; else echo "smart folder persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"snippets":' "$OUT/clips_json.txt" && grep -qF '"name":"sig"' "$OUT/clips_json.txt"; then echo "snippet persisted: YES" >> "$OUT/checks.txt"; else echo "snippet persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"idleLockMin":5' "$OUT/clips_json.txt"; then echo "idle auto-lock persisted: YES" >> "$OUT/checks.txt"; else echo "idle auto-lock persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"soundOn":true' "$OUT/clips_json.txt"; then echo "sound setting persisted: YES" >> "$OUT/checks.txt"; else echo "sound setting persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"snippet_add"' "$OUT/clips_json.txt"; then echo "snippet add egg persisted: YES" >> "$OUT/checks.txt"; else echo "snippet add egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"snippet_use"' "$OUT/clips_json.txt"; then echo "snippet use egg persisted: YES" >> "$OUT/checks.txt"; else echo "snippet use egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"smart_folder"' "$OUT/clips_json.txt"; then echo "smart folder egg persisted: YES" >> "$OUT/checks.txt"; else echo "smart folder egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"zip_encrypted"' "$OUT/clips_json.txt"; then echo "encrypted zip egg persisted: YES" >> "$OUT/checks.txt"; else echo "encrypted zip egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"settings_export"' "$OUT/clips_json.txt"; then echo "settings export egg persisted: YES" >> "$OUT/checks.txt"; else echo "settings export egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF '"idle_lock_on"' "$OUT/clips_json.txt"; then echo "idle lock egg persisted: YES" >> "$OUT/checks.txt"; else echo "idle lock egg persisted: NO" >> "$OUT/checks.txt"; fi
+if grep -qF "Sent from Clip Vault" "$OUT/clips_json.txt"; then echo "snippet text saved in clip: YES" >> "$OUT/checks.txt"; else echo "snippet text saved in clip: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"edit_text"' "$OUT/clips_json.txt"; then echo "edit text egg persisted: YES" >> "$OUT/checks.txt"; else echo "edit text egg persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"tool_squash"' "$OUT/clips_json.txt"; then echo "squash egg persisted: YES" >> "$OUT/checks.txt"; else echo "squash egg persisted: NO" >> "$OUT/checks.txt"; fi
 if grep -qF '"pin_lockout"' "$OUT/clips_json.txt"; then echo "lockout egg persisted: YES" >> "$OUT/checks.txt"; else echo "lockout egg persisted: NO" >> "$OUT/checks.txt"; fi
@@ -1395,6 +1516,8 @@ adb shell dumpsys package $PKG 2>/dev/null | grep -i "ClipWidgetProvider" > "$OU
 if [ -s "$OUT/widget_pkg.txt" ]; then echo "widget declared: YES" >> "$OUT/checks.txt"; else echo "widget declared: NO" >> "$OUT/checks.txt"; fi
 adb shell dumpsys package $PKG 2>/dev/null | grep -i "ClipWidgetSmallProvider" > "$OUT/widget_small_pkg.txt" || true
 if [ -s "$OUT/widget_small_pkg.txt" ]; then echo "mini widget declared: YES" >> "$OUT/checks.txt"; else echo "mini widget declared: NO" >> "$OUT/checks.txt"; fi
+adb shell dumpsys package $PKG 2>/dev/null | grep -i "ClipShareTargetService" > "$OUT/share_target_pkg.txt" || true
+if [ -s "$OUT/share_target_pkg.txt" ]; then echo "share target service declared: YES" >> "$OUT/checks.txt"; else echo "share target service declared: NO" >> "$OUT/checks.txt"; fi
 if adb shell dumpsys package $PKG 2>/dev/null | grep -qE "android.permission.INTERNET"; then echo "no internet permission: NO" >> "$OUT/checks.txt"; else echo "no internet permission: YES" >> "$OUT/checks.txt"; fi
 
 # ---------- logs ----------

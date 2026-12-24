@@ -39,6 +39,8 @@ data class LogEntry(val at: Long, val action: String, val title: String, val cli
 data class Reminder(val clipId: String, val at: Long)
 data class TrashEntry(val clip: Clip, val deletedAt: Long)
 data class AutoTag(val keyword: String, val tag: String)
+data class SmartFolder(val name: String, val query: String, val filter: String, val dateFilter: Int)
+data class Snippet(val name: String, val text: String)
 
 class ClipStore private constructor(context: Context) {
     val app: Context = context.applicationContext
@@ -54,6 +56,8 @@ class ClipStore private constructor(context: Context) {
     val lastClearedSearches = mutableStateListOf<String>()
     val savedFilters = mutableStateListOf<String>()
     val autoTags = mutableStateListOf<AutoTag>()
+    val smartFolders = mutableStateListOf<SmartFolder>()
+    val snippets = mutableStateListOf<Snippet>()
     val days = mutableMapOf<String, Int>()
 
     var unlocked by mutableStateOf(false)
@@ -78,6 +82,8 @@ class ClipStore private constructor(context: Context) {
     var watchOn by mutableStateOf(true)
     var notifyPinned by mutableStateOf(true)
     var feedbackOn by mutableStateOf(true)
+    var soundOn by mutableStateOf(true)
+    var idleLockMin by mutableStateOf(0)
     var shakeOn by mutableStateOf(false)
     var lockOnLeave by mutableStateOf(true)
     var biometricOn by mutableStateOf(false)
@@ -95,6 +101,7 @@ class ClipStore private constructor(context: Context) {
 
     var lastSelfCopy: String = ""
     var lastSelfCopyAt: Long = 0L
+    @Volatile var lastTouchAt: Long = System.currentTimeMillis()
     var wrongPinCount: Int = 0
     var lockoutUntil by mutableStateOf(0L)
     var backupDays by mutableStateOf(14)
@@ -157,6 +164,8 @@ class ClipStore private constructor(context: Context) {
                 watchOn = st.optBoolean("watchOn", true)
                 notifyPinned = st.optBoolean("notifyPinned", true)
                 feedbackOn = st.optBoolean("feedbackOn", true)
+                soundOn = st.optBoolean("soundOn", true)
+                idleLockMin = st.optInt("idleLockMin", 0).coerceIn(0, 60)
                 shakeOn = st.optBoolean("shakeOn", false)
                 lockOnLeave = st.optBoolean("lockOnLeave", true)
                 biometricOn = st.optBoolean("biometricOn", false)
@@ -206,6 +215,23 @@ class ClipStore private constructor(context: Context) {
                     val k = o.optString("keyword")
                     val t = o.optString("tag")
                     if (k.isNotBlank() && t.isNotBlank()) autoTags.add(AutoTag(k, t))
+                }
+            }
+            val sfo = root.optJSONArray("smartFolders")
+            if (sfo != null) {
+                for (i in 0 until sfo.length()) {
+                    val o = sfo.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    if (n.isNotBlank()) smartFolders.add(SmartFolder(n, o.optString("query", ""), o.optString("filter", "ALL"), o.optInt("dateFilter", 0)))
+                }
+            }
+            val snp = root.optJSONArray("snippets")
+            if (snp != null) {
+                for (i in 0 until snp.length()) {
+                    val o = snp.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    val t = o.optString("text")
+                    if (n.isNotBlank() && t.isNotBlank()) snippets.add(Snippet(n, t))
                 }
             }
             val cc = root.optJSONArray("categories")
@@ -281,6 +307,8 @@ class ClipStore private constructor(context: Context) {
             st.put("watchOn", watchOn)
             st.put("notifyPinned", notifyPinned)
             st.put("feedbackOn", feedbackOn)
+            st.put("soundOn", soundOn)
+            st.put("idleLockMin", idleLockMin)
             st.put("shakeOn", shakeOn)
             st.put("lockOnLeave", lockOnLeave)
             st.put("biometricOn", biometricOn)
@@ -310,6 +338,12 @@ class ClipStore private constructor(context: Context) {
             val ats = JSONArray()
             for (r in autoTags) ats.put(JSONObject().put("keyword", r.keyword).put("tag", r.tag))
             root.put("autoTags", ats)
+            val sfo = JSONArray()
+            for (f in smartFolders) sfo.put(JSONObject().put("name", f.name).put("query", f.query).put("filter", f.filter).put("dateFilter", f.dateFilter))
+            root.put("smartFolders", sfo)
+            val snp = JSONArray()
+            for (sn in snippets) snp.put(JSONObject().put("name", sn.name).put("text", sn.text))
+            root.put("snippets", snp)
             val cc = JSONArray()
             for (c in customCats) cc.put(JSONObject().put("name", c.name).put("colorIdx", c.colorIdx))
             root.put("categories", cc)
@@ -386,6 +420,7 @@ class ClipStore private constructor(context: Context) {
             wrongPinCount = 0
             lockoutUntil = 0L
             unlocked = true
+            lastTouchAt = System.currentTimeMillis()
             val n = incCounter("unlock")
             if (n == 5) awardEgg("unlock_5")
             save()
@@ -406,6 +441,7 @@ class ClipStore private constructor(context: Context) {
     fun unlockWithBiometric(): Boolean {
         if (!biometricOn) return false
         unlocked = true
+        lastTouchAt = System.currentTimeMillis()
         val n = incCounter("unlock")
         if (n == 5) awardEgg("unlock_5")
         save()
@@ -481,6 +517,23 @@ class ClipStore private constructor(context: Context) {
     fun changeNotifyPinned(on: Boolean) { notifyPinned = on; save() }
     fun setBackupReminder(on: Boolean) { backupReminderOn = on; save() }
     fun setFeedback(on: Boolean) { feedbackOn = on; save() }
+    fun setHaptics(on: Boolean) {
+        feedbackOn = on
+        save()
+        awardEgg("haptics_toggle")
+        lastMsg = if (on) "Haptics on" else "Haptics off"
+    }
+    fun setSound(on: Boolean) {
+        soundOn = on
+        save()
+        lastMsg = if (on) "Sound on" else "Sound off"
+    }
+    fun setIdleLock(min: Int) {
+        idleLockMin = min.coerceIn(0, 60)
+        save()
+        if (idleLockMin > 0) awardEgg("idle_lock_on")
+        lastMsg = if (idleLockMin <= 0) "Idle auto-lock off" else "Auto-locks after $idleLockMin min idle"
+    }
     fun setShake(on: Boolean) {
         shakeOn = on; save(); WatcherCtl.sync(app)
         if (on) awardEgg("shake_on")
@@ -551,20 +604,23 @@ class ClipStore private constructor(context: Context) {
     }
 
     fun feedback(strong: Boolean = false) {
-        if (!feedbackOn) return
-        try {
-            val v = app.getSystemService(Vibrator::class.java)
-            if (v != null && v.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(if (strong) 45 else 18, VibrationEffect.DEFAULT_AMPLITUDE))
-                else @Suppress("DEPRECATION") v.vibrate(if (strong) 45 else 18)
+        if (feedbackOn) {
+            try {
+                val v = app.getSystemService(Vibrator::class.java)
+                if (v != null && v.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(if (strong) 45 else 18, VibrationEffect.DEFAULT_AMPLITUDE))
+                    else @Suppress("DEPRECATION") v.vibrate(if (strong) 45 else 18)
+                }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
-        try {
-            val t = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
-            t.startTone(if (strong) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP, 70)
-            main.postDelayed({ try { t.release() } catch (_: Throwable) {} }, 300)
-        } catch (_: Throwable) {
+        if (soundOn) {
+            try {
+                val t = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
+                t.startTone(if (strong) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP, 70)
+                main.postDelayed({ try { t.release() } catch (_: Throwable) {} }, 300)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -622,7 +678,7 @@ class ClipStore private constructor(context: Context) {
         return c
     }
 
-    private fun saveImageFromUri(uri: Uri): Pair<String, String>? {
+    private fun saveImageFromUri(uri: Uri): Triple<String, String, String>? {
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             app.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -635,8 +691,9 @@ class ClipStore private constructor(context: Context) {
             val name = "img_" + UUID.randomUUID().toString().replace("-", "").take(12) + ".jpg"
             val f = File(imageDir, name)
             FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, imageJpegQuality(), it) }
+            val ph = ClipUtil.dHash(bmp)
             val bytes = f.readBytes()
-            Pair(name, ClipUtil.md5(bytes))
+            Triple(name, ClipUtil.md5(bytes), ph)
         } catch (_: Throwable) {
             null
         }
@@ -646,6 +703,7 @@ class ClipStore private constructor(context: Context) {
         val saved = saveImageFromUri(uri) ?: return null
         val name = saved.first
         val md5 = saved.second
+        val phash = saved.third
         val existing = clips.firstOrNull { it.imagePath != null && it.hash == md5 }
         if (existing != null) {
             existing.seenCount += 1
@@ -664,7 +722,8 @@ class ClipStore private constructor(context: Context) {
             category = "Images",
             createdAt = System.currentTimeMillis(),
             sourceApp = source,
-            hash = md5
+            hash = md5,
+            phash = phash
         )
         clips.add(0, c)
         freshId = c.id
@@ -1013,6 +1072,60 @@ class ClipStore private constructor(context: Context) {
         lastMsg = "Saved searches cleared"
     }
 
+    fun addSmartFolder(name: String, query: String, filter: String, dateFilter: Int): Boolean {
+        val n = name.trim()
+        if (n.isBlank()) { lastMsg = "Type a folder name first"; return false }
+        smartFolders.removeAll { it.name.equals(n, true) }
+        smartFolders.add(0, SmartFolder(n, query.trim(), filter, dateFilter))
+        while (smartFolders.size > 10) smartFolders.removeAt(smartFolders.size - 1)
+        save()
+        awardEgg("smart_folder")
+        lastMsg = "Smart folder saved: $n"
+        return true
+    }
+
+    fun removeSmartFolder(name: String) {
+        smartFolders.removeAll { it.name == name }
+        save()
+        lastMsg = "Smart folder removed"
+    }
+
+    fun addSnippet(name: String, text: String): Boolean {
+        val n = name.trim()
+        val t = text.trim()
+        if (n.isBlank()) { lastMsg = "Type a snippet name first"; return false }
+        if (t.isBlank()) { lastMsg = "Type the snippet text first"; return false }
+        snippets.removeAll { it.name.equals(n, true) }
+        snippets.add(0, Snippet(n, t))
+        while (snippets.size > 20) snippets.removeAt(snippets.size - 1)
+        save()
+        awardEgg("snippet_add")
+        lastMsg = "Snippet saved: $n"
+        return true
+    }
+
+    fun removeSnippet(index: Int) {
+        if (index in snippets.indices) {
+            snippets.removeAt(index)
+            save()
+            lastMsg = "Snippet removed"
+        }
+    }
+
+    fun insertSnippet(clipId: String, index: Int): Boolean {
+        val c = find(clipId) ?: return false
+        val sn = snippets.getOrNull(index) ?: return false
+        if (c.imagePath != null) { lastMsg = "Snippets only go into text clips"; return false }
+        if (c.text.contains(sn.text)) { lastMsg = "That snippet is already in this clip"; return false }
+        c.text = if (c.text.isBlank()) sn.text else c.text.trimEnd() + "\n" + sn.text
+        retype(c)
+        addLog("SNIPPET ADDED", c)
+        save()
+        awardEgg("snippet_use")
+        lastMsg = "Snippet inserted"
+        return true
+    }
+
     fun addAutoTag(keyword: String, tag: String): Boolean {
         val k = keyword.trim()
         val t = tag.trim().trimStart('#')
@@ -1120,14 +1233,32 @@ class ClipStore private constructor(context: Context) {
         }
     }
 
+    private fun phashFor(c: Clip): String {
+        if (c.phash.isNotBlank()) return c.phash
+        val p = c.imagePath ?: return ""
+        val h = try {
+            val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+            val bmp = BitmapFactory.decodeFile(File(imageDir, p).absolutePath, o)
+            if (bmp != null) {
+                val hh = ClipUtil.dHash(bmp)
+                bmp.recycle()
+                hh
+            } else ""
+        } catch (_: Throwable) { "" }
+        if (h.isNotEmpty()) c.phash = h
+        return h
+    }
+
     fun duplicateGroups(similar: Boolean = false): List<List<Clip>> {
         val map = LinkedHashMap<String, MutableList<Clip>>()
+        val simImages = mutableListOf<Clip>()
         for (c in clips) {
             if (c.hidden && !hiddenUnlocked) continue
             val key = if (similar) {
                 when {
                     c.imagePath != null && c.hash.isNotBlank() -> "img:" + c.hash
-                    c.imagePath == null && c.text.isNotBlank() -> {
+                    c.imagePath != null -> { simImages.add(c); "" }
+                    c.text.isNotBlank() -> {
                         val n = ClipUtil.fuzzyKey(c.text)
                         if (n.length >= 6) "sim:" + n else ""
                     }
@@ -1143,7 +1274,28 @@ class ClipStore private constructor(context: Context) {
             if (key.isEmpty()) continue
             map.getOrPut(key) { mutableListOf() }.add(c)
         }
-        return map.values.filter { it.size > 1 }.sortedByDescending { it.size }
+        val groups = mutableListOf<List<Clip>>()
+        groups.addAll(map.values.filter { it.size > 1 })
+        if (similar && simImages.size > 1) {
+            val used = BooleanArray(simImages.size)
+            for (i in simImages.indices) {
+                if (used[i]) continue
+                val gi = phashFor(simImages[i])
+                used[i] = true
+                if (gi.isEmpty()) continue
+                val grp = mutableListOf(simImages[i])
+                for (j in i + 1 until simImages.size) {
+                    if (used[j]) continue
+                    val gj = phashFor(simImages[j])
+                    if (gj.isNotEmpty() && ClipUtil.hammingHex(gi, gj) <= 10) {
+                        grp.add(simImages[j])
+                        used[j] = true
+                    }
+                }
+                if (grp.size > 1) groups.add(grp)
+            }
+        }
+        return groups.sortedByDescending { it.size }
     }
 
     fun removeDuplicatesInGroup(keepId: String, ids: List<String>): Int {
@@ -1613,11 +1765,10 @@ class ClipStore private constructor(context: Context) {
 
     // ---------- full zip bundle (plain, includes image files) ----------
 
-    fun exportZip(): String? {
+    private fun buildZipBytes(): ByteArray? {
         return try {
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val f = File(exportDir, "clipvault-full-$stamp.zip")
-            java.util.zip.ZipOutputStream(FileOutputStream(f)).use { zos ->
+            val bos = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(bos).use { zos ->
                 val root = JSONObject()
                 root.put("app", "clipvault")
                 root.put("kind", "plain-zip")
@@ -1647,6 +1798,18 @@ class ClipStore private constructor(context: Context) {
                 zos.write(root.toString().toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
             }
+            bos.toByteArray()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun exportZip(): String? {
+        return try {
+            val bytes = buildZipBytes() ?: return null
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val f = File(exportDir, "clipvault-full-$stamp.zip")
+            f.writeBytes(bytes)
             awardEgg("zip_export")
             f.absolutePath
         } catch (_: Throwable) {
@@ -1654,7 +1817,55 @@ class ClipStore private constructor(context: Context) {
         }
     }
 
-    fun importZip(zipFile: File): Int? {
+    fun exportZipEncrypted(password: String): String? {
+        return try {
+            val zipBytes = buildZipBytes() ?: return null
+            val salt = ByteArray(16).also { token.nextBytes(it) }
+            val iv = ByteArray(12).also { token.nextBytes(it) }
+            val key = deriveKey(password, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            val ct = cipher.doFinal(zipBytes)
+            val out = JSONObject()
+            out.put("app", "clipvault")
+            out.put("kind", "encrypted-zip")
+            out.put("version", 1)
+            out.put("salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+            out.put("iv", android.util.Base64.encodeToString(iv, android.util.Base64.NO_WRAP))
+            out.put("ct", android.util.Base64.encodeToString(ct, android.util.Base64.NO_WRAP))
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val f = File(exportDir, "clipvault-full-$stamp.cvzip")
+            f.writeText(out.toString())
+            awardEgg("zip_encrypted")
+            lastMsg = "Encrypted zip saved"
+            f.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun importEncryptedZip(file: File, password: String, replace: Boolean = false): Int? {
+        return try {
+            val outer = JSONObject(file.readText())
+            if (outer.optString("app") != "clipvault") return null
+            val salt = android.util.Base64.decode(outer.getString("salt"), android.util.Base64.NO_WRAP)
+            val iv = android.util.Base64.decode(outer.getString("iv"), android.util.Base64.NO_WRAP)
+            val ct = android.util.Base64.decode(outer.getString("ct"), android.util.Base64.NO_WRAP)
+            val key = deriveKey(password, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            val plain = cipher.doFinal(ct)
+            val tmp = File(app.cacheDir, "cv_import_dec.zip")
+            tmp.writeBytes(plain)
+            val n = importZip(tmp, replace)
+            try { tmp.delete() } catch (_: Throwable) {}
+            n
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun importZip(zipFile: File, replace: Boolean = false): Int? {
         return try {
             var count = 0
             var manifest: JSONObject? = null
@@ -1678,13 +1889,22 @@ class ClipStore private constructor(context: Context) {
             }
             val m = manifest ?: return null
             if (m.optString("app") != "clipvault") return null
+            if (replace) {
+                for (r in reminders) Reminders.cancel(app, r.clipId)
+                reminders.clear()
+                for (c in clips.toList()) moveToTrash(c)
+                clips.clear()
+                freshId = null
+                undoIds = emptyList()
+                searchHistory.clear()
+            }
             val arr = m.optJSONArray("clips") ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val c = Clip.fromJson(o)
+                if (c.imagePath != null && !File(imageDir, c.imagePath!!).exists()) continue
                 val dup = clips.any { it.id == c.id || (c.imagePath == null && it.imagePath == null && it.text == c.text) || (c.imagePath != null && it.hash.isNotEmpty() && it.hash == c.hash) }
                 if (!dup) {
-                    if (c.imagePath != null && !File(imageDir, c.imagePath!!).exists()) continue
                     clips.add(c)
                     count += 1
                 }
@@ -1701,9 +1921,148 @@ class ClipStore private constructor(context: Context) {
             }
             if (count > 0) awardEgg("import_1")
             save()
+            lastMsg = if (replace) "Vault replaced with $count clips" else "Imported $count clips"
             count
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    // ---------- settings json (no clips, no pin hashes) ----------
+
+    fun exportSettingsJson(): String? {
+        return try {
+            val root = JSONObject()
+            root.put("app", "clipvault-settings")
+            root.put("version", 1)
+            root.put("createdAt", System.currentTimeMillis())
+            val st = JSONObject()
+            st.put("watchOn", watchOn)
+            st.put("notifyPinned", notifyPinned)
+            st.put("feedbackOn", feedbackOn)
+            st.put("soundOn", soundOn)
+            st.put("idleLockMin", idleLockMin)
+            st.put("shakeOn", shakeOn)
+            st.put("lockOnLeave", lockOnLeave)
+            st.put("biometricOn", biometricOn)
+            st.put("sortMode", sortMode)
+            st.put("theme", themeIdx)
+            st.put("lockDelay", lockDelaySec)
+            st.put("backupReminderOn", backupReminderOn)
+            st.put("backupDays", backupDays)
+            st.put("clipClearSec", clipClearSec)
+            st.put("textScaleIdx", textScaleIdx)
+            st.put("compactCards", compactCards)
+            st.put("imageQualityIdx", imageQualityIdx)
+            val ccMap = JSONObject()
+            for ((k, v) in CatColors.overrides) ccMap.put(k, v)
+            st.put("catColors", ccMap)
+            root.put("settings", st)
+            val cc = JSONArray()
+            for (c in customCats) cc.put(JSONObject().put("name", c.name).put("colorIdx", c.colorIdx))
+            root.put("categories", cc)
+            val ats = JSONArray()
+            for (r in autoTags) ats.put(JSONObject().put("keyword", r.keyword).put("tag", r.tag))
+            root.put("autoTags", ats)
+            val snp = JSONArray()
+            for (sn in snippets) snp.put(JSONObject().put("name", sn.name).put("text", sn.text))
+            root.put("snippets", snp)
+            val sfo = JSONArray()
+            for (f in smartFolders) sfo.put(JSONObject().put("name", f.name).put("query", f.query).put("filter", f.filter).put("dateFilter", f.dateFilter))
+            root.put("smartFolders", sfo)
+            val sv = JSONArray()
+            for (q in savedFilters) sv.put(q)
+            root.put("savedFilters", sv)
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val f = File(exportDir, "clipvault-settings-$stamp.json")
+            f.writeText(root.toString())
+            awardEgg("settings_export")
+            lastMsg = "Settings exported"
+            f.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun importSettingsJson(raw: String): Boolean {
+        return try {
+            val root = JSONObject(raw)
+            if (root.optString("app") != "clipvault-settings") return false
+            val st = root.optJSONObject("settings")
+            if (st != null) {
+                if (st.has("watchOn")) watchOn = st.optBoolean("watchOn", watchOn)
+                if (st.has("notifyPinned")) notifyPinned = st.optBoolean("notifyPinned", notifyPinned)
+                if (st.has("feedbackOn")) feedbackOn = st.optBoolean("feedbackOn", feedbackOn)
+                if (st.has("soundOn")) soundOn = st.optBoolean("soundOn", soundOn)
+                if (st.has("idleLockMin")) idleLockMin = st.optInt("idleLockMin", idleLockMin).coerceIn(0, 60)
+                if (st.has("shakeOn")) shakeOn = st.optBoolean("shakeOn", shakeOn)
+                if (st.has("lockOnLeave")) lockOnLeave = st.optBoolean("lockOnLeave", lockOnLeave)
+                if (st.has("biometricOn")) biometricOn = st.optBoolean("biometricOn", biometricOn)
+                if (st.has("sortMode")) sortMode = st.optInt("sortMode", sortMode)
+                if (st.has("theme")) themeIdx = st.optInt("theme", themeIdx)
+                if (st.has("lockDelay")) lockDelaySec = st.optInt("lockDelay", lockDelaySec)
+                if (st.has("backupReminderOn")) backupReminderOn = st.optBoolean("backupReminderOn", backupReminderOn)
+                if (st.has("backupDays")) backupDays = st.optInt("backupDays", backupDays).coerceIn(1, 90)
+                if (st.has("clipClearSec")) clipClearSec = st.optInt("clipClearSec", clipClearSec)
+                if (st.has("textScaleIdx")) textScaleIdx = st.optInt("textScaleIdx", textScaleIdx).coerceIn(0, 2)
+                if (st.has("compactCards")) compactCards = st.optBoolean("compactCards", compactCards)
+                if (st.has("imageQualityIdx")) imageQualityIdx = st.optInt("imageQualityIdx", imageQualityIdx).coerceIn(0, 2)
+                val ccMap = st.optJSONObject("catColors")
+                if (ccMap != null) {
+                    val m = mutableMapOf<String, Int>()
+                    for (k in ccMap.keys()) m[k] = ccMap.optInt(k, 0)
+                    CatColors.overrides = m
+                }
+            }
+            root.optJSONArray("categories")?.let { arr ->
+                customCats.clear()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    if (n.isNotBlank() && BUILTIN_CATS.none { it.first == n }) customCats.add(CustomCat(n, o.optInt("colorIdx", 0)))
+                }
+            }
+            root.optJSONArray("autoTags")?.let { arr ->
+                autoTags.clear()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val k = o.optString("keyword")
+                    val t = o.optString("tag")
+                    if (k.isNotBlank() && t.isNotBlank()) autoTags.add(AutoTag(k, t))
+                }
+            }
+            root.optJSONArray("snippets")?.let { arr ->
+                snippets.clear()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    val t = o.optString("text")
+                    if (n.isNotBlank() && t.isNotBlank()) snippets.add(Snippet(n, t))
+                }
+            }
+            root.optJSONArray("smartFolders")?.let { arr ->
+                smartFolders.clear()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val n = o.optString("name")
+                    if (n.isNotBlank()) smartFolders.add(SmartFolder(n, o.optString("query", ""), o.optString("filter", "ALL"), o.optInt("dateFilter", 0)))
+                }
+            }
+            root.optJSONArray("savedFilters")?.let { arr ->
+                savedFilters.clear()
+                for (i in 0 until arr.length()) {
+                    val q = arr.optString(i)
+                    if (q.isNotBlank()) savedFilters.add(q)
+                }
+            }
+            C.applyTheme(themeIdx)
+            WatcherCtl.sync(app)
+            save()
+            awardEgg("settings_import")
+            lastMsg = "Settings imported"
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 

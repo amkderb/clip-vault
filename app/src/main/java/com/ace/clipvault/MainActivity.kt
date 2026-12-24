@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +64,7 @@ sealed interface Route {
     data object Trash : Route
     data object Timeline : Route
     data object AutoTag : Route
+    data object Snippets : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        store.lastTouchAt = System.currentTimeMillis()
         lockHandler.removeCallbacks(lockRunnable)
         resumeTick += 1
         store.checkDateEggs()
@@ -230,6 +234,17 @@ fun Shell(store: ClipStore, resumeTick: Int) {
         }
     }
 
+    // Idle auto-lock: locks the vault when the screen sits open with no taps
+    LaunchedEffect(store.idleLockMin) {
+        while (store.idleLockMin > 0) {
+            delay(10_000)
+            if (store.unlocked && System.currentTimeMillis() - store.lastTouchAt >= store.idleLockMin * 60_000L) {
+                store.lock()
+                break
+            }
+        }
+    }
+
     // Pending share / shortcut work, handled once unlocked
     LaunchedEffect(resumeTick, store.unlocked, store.pendingText, store.pendingImageUri, store.pendingImageUris, store.pendingQuickNote, store.pendingCaptureNow, store.pendingOpenClipId) {
         if (!store.unlocked) return@LaunchedEffect
@@ -270,7 +285,17 @@ fun Shell(store: ClipStore, resumeTick: Int) {
         }
     }
 
-    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+    Box(
+        Modifier.fillMaxSize().systemBarsPadding().imePadding()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        store.lastTouchAt = System.currentTimeMillis()
+                    }
+                }
+            }
+    ) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (current == null) {
@@ -293,6 +318,7 @@ fun Shell(store: ClipStore, resumeTick: Int) {
                         is Route.Trash -> TrashScreen(store, onBack = { pop() })
                         is Route.Timeline -> TimelineScreen(store, onBack = { pop() })
                         is Route.AutoTag -> AutoTagScreen(store, onBack = { pop() })
+                        is Route.Snippets -> SnippetsScreen(store, onBack = { pop() })
                         else -> {}
                     }
                 }
